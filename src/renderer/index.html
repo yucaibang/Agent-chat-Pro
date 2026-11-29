@@ -100,8 +100,9 @@
         </button>
         <div class="workspace-dropdown" id="workspace-dropdown" hidden></div>
       </div>
-      <!-- v3.49.0：侧边栏工作模式选择器移除（用户令：模式选择完整入口收归输入栏思考面板 + 侧栏按钮下编辑组；
-           #mode-list/#mode-trigger/#mode-edit/#mode-import/#mode-export 元素已删，渲染层相应守卫空转） -->
+      <!-- v3.49.0：侧边栏工作模式选择器移除（用户令：模式选择完整入口收归输入栏思考面板）；
+           v3.49.2：模式管理功能（编辑/导入/导出）按用户令整链移除（原模式编辑弹窗也一并下线），
+           模式切换仅剩思考面板三内置 chips 唯一入口 -->
       <button id="new-chat" class="new-chat">＋ 新对话</button>
       <section class="history">
         <div class="history-heading"><p>历史对话</p><span id="history-count"></span></div>
@@ -1087,67 +1088,6 @@
       <div class="context-menu-content"></div>
     </div>
 
-    <dialog id="mode-edit-dialog">
-      <form id="mode-edit-form" autocomplete="off">
-        <div class="dialog-heading">
-          <div><h2 id="mode-edit-title">编辑模式</h2><p id="mode-edit-subtitle">自定义工作模式参数</p></div>
-          <button type="button" class="close-button" id="close-mode-edit">×</button>
-        </div>
-        <input type="hidden" id="mode-edit-id" />
-        <div class="two-columns">
-          <label>模式图标 <input id="mode-edit-icon" maxlength="4" value="🔧" placeholder="Emoji" /></label>
-          <label>模式名称 <input id="mode-edit-name" required maxlength="40" placeholder="例如：写作助手" /></label>
-        </div>
-        <label>模式描述 <input id="mode-edit-desc" placeholder="简短描述此模式的用途" /></label>
-        <label>系统提示词 <textarea id="mode-edit-system-prompt" rows="3" placeholder="自定义系统提示词（可选）"></textarea></label>
-        <details id="system-prompt-preview-section" hidden>
-          <summary>预览系统提示词</summary>
-          <div id="system-prompt-preview" class="system-prompt-preview"></div>
-        </details>
-        <div class="two-columns">
-          <label>最大 Token 数
-            <select id="mode-edit-max-tokens">
-              <option value="4096">4,096</option>
-              <option value="8192">8,192</option>
-              <option value="16384">16,384</option>
-              <option value="32768">32,768</option>
-            </select>
-          </label>
-          <label>思考等级
-            <select id="mode-edit-thinking">
-              <option value="none">关闭</option>
-              <option value="low">低</option>
-              <option value="medium">中</option>
-              <option value="high">高</option>
-            </select>
-          </label>
-        </div>
-        <div class="two-columns">
-          <label>幻觉抑制
-            <select id="mode-edit-hallucination">
-              <option value="strict">严格（温度 0.3）</option>
-              <option value="standard">标准（温度 0.7）</option>
-              <option value="creative">创造（温度 0.9）</option>
-            </select>
-          </label>
-          <label>能耗优先
-            <select id="mode-edit-energy">
-              <option value="quality">质量优先</option>
-              <option value="balanced">均衡</option>
-              <option value="economy">节能</option>
-            </select>
-          </label>
-        </div>
-        <label class="checkbox"><input id="mode-edit-skip-permissions" type="checkbox" /><span id="mode-edit-permission-label">自动执行工具操作（跳过权限确认）</span></label>
-        <p id="mode-edit-permission-hint" class="hint">开启后 Agent 将自动执行所有工具操作，无需逐一确认。</p>
-        <p id="mode-edit-status" class="status"></p>
-        <div class="dialog-actions">
-          <button type="button" id="delete-mode" class="secondary danger-button" hidden>删除此模式</button>
-          <button type="button" id="cancel-mode-edit" class="secondary">取消</button>
-          <button type="submit" id="save-mode" class="primary">保存</button>
-        </div>
-      </form>
-    </dialog>
     </div>
 
     <!-- v3.35.6 多 AI 对话（工作）：建群对话框（Agent 池管理 / 工作组编排） -->

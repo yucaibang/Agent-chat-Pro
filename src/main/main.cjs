@@ -65,7 +65,9 @@ const {
 const { logPath, writeLog } = require("./logger.cjs");
 const { renderMarkdown } = require("./markdown.cjs");
 const { samePath } = require("./storage.cjs");
-const { listModes, getMode, createMode, updateMode, deleteMode, exportModes, importModes } = require("./modes/mode-manager.cjs");
+// v3.49.2（用户令）：模式管理（编辑/导入/导出）整链移除——仅剩列表/单查两通道
+// （modes:create/update/delete/export/import 五 handler 与 mode-manager 五函数同步下线）
+const { listModes, getMode } = require("./modes/mode-manager.cjs");
 const { buildCommandWithMode, buildBridgeStartWithMode, buildLocalArgsWithMode } = require("./modes/mode-params.cjs");
 const { NetworkManager, STATES } = require("./network/network-manager.cjs");
 const { LatencyMonitor } = require("./network/latency-monitor.cjs");
@@ -1032,11 +1034,6 @@ app.whenReady().then(async () => {
   // ── 模式管理 IPC ──
   ipcMain.handle("modes:list", () => listModes());
   ipcMain.handle("modes:get", (_event, id) => getMode(id));
-  ipcMain.handle("modes:create", (_event, input) => createMode(input));
-  ipcMain.handle("modes:update", (_event, id, input) => updateMode(id, input));
-  ipcMain.handle("modes:delete", (_event, id) => deleteMode(id));
-  ipcMain.handle("modes:export", () => exportModes());
-  ipcMain.handle("modes:import", (_event, json) => importModes(json));
   // ── 品牌验证 IPC ──（篡改时返回虚假数据）
   ipcMain.handle("brand:get-config", () => {
     if (integrityGuard.isTampered) {

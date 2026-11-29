@@ -136,15 +136,17 @@ async function runAnchorTests() {
     assert.ok(rendererSrc.includes("renderThinkModelPopoverSeq"), "浮层独立竞态序号（不劫持面板 stamp）");
   });
 
-  await test("B4 任务#5 侧栏模式块删除：绑定删除+守卫空转+三入口迁移 manage chips", () => {
+  await test("B4 任务#5 侧栏模式块删除：绑定删除+守卫空转（v3.49.2 滚更：管理三功能整链移除→manage chips/导入导出/编辑弹窗 0 残留）", () => {
     assert.ok(!htmlSrc.includes('id="mode-selector"') && !htmlSrc.includes('id="mode-list"') && !htmlSrc.includes('id="mode-edit"'), "HTML 侧栏块整体删除");
     assert.ok(!rendererSrc.includes('document.querySelector("#mode-trigger").addEventListener'), "#mode-trigger 顶层绑定删除（元素已不存在）");
     assert.ok(!rendererSrc.includes('document.querySelector("#mode-edit").addEventListener'), "#mode-edit 顶层绑定删除");
     assert.ok(!rendererSrc.includes('document.querySelector("#mode-import").addEventListener'), "#mode-import 顶层绑定删除");
     assert.ok(!rendererSrc.includes('document.querySelector("#mode-export").addEventListener'), "#mode-export 顶层绑定删除");
-    assert.ok(rendererSrc.includes("async function importWorkModes") && rendererSrc.includes("async function exportWorkModes"), "导入/导出抽函数在册");
-    assert.ok(rendererSrc.includes('manageChip("编辑"') && rendererSrc.includes('manageChip("导入"') && rendererSrc.includes('manageChip("导出"'), "三 manage chips 在册（思考面板承接）");
-    assert.ok(rendererSrc.includes("const list = document.querySelector(\"#mode-list\");\n    if (!list) return;"), "refreshModeSelector null 守卫（仅刷缓存）");
+    assert.ok(!rendererSrc.includes("manageChip") && !rendererSrc.includes("importWorkModes") && !rendererSrc.includes("exportWorkModes"), "manage chips+导入/导出抽函数整链删除（v3.49.2 用户令）");
+    assert.ok(!rendererSrc.includes("openModeEditDialog(") && !rendererSrc.includes("const modeEditDialog") && !rendererSrc.includes("updateSystemPromptPreview") && !rendererSrc.includes("promptPreviewTimer"), "渲染层编辑弹窗全链 0 残留（调用/赋值形态锚——删除留痕注释字面不计）");
+    assert.ok(!htmlSrc.includes("mode-edit-dialog") && !htmlSrc.includes("system-prompt-preview") && !htmlSrc.includes('id="save-mode"') && !htmlSrc.includes('id="delete-mode"'), "HTML 弹窗骨架删除（save-model 保留≠误中）");
+    assert.ok(!stylesSrc.includes("think-mode-manage"), "CSS manage chip 样式删除");
+    assert.ok(!mainSrc.includes('ipcMain.handle("modes:create"') && !mainSrc.includes('ipcMain.handle("modes:update"') && !mainSrc.includes('ipcMain.handle("modes:delete"') && !mainSrc.includes('ipcMain.handle("modes:export"') && !mainSrc.includes('ipcMain.handle("modes:import"'), "主进程五 handler 删除（list/get 保留——删除留痕注释不计）");
     assert.ok(rendererSrc.includes("classList.add('think-selectable')") || rendererSrc.includes('classList.add("think-selectable")'), "云端顶行可点态");
     assert.ok(rendererSrc.includes('classList.remove("think-selectable")') && rendererSrc.includes('classList.remove("think-selectable");'), "非云端/群聊清理可点态");
   });

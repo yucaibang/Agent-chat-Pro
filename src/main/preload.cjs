@@ -175,15 +175,11 @@ contextBridge.exposeInMainWorld("agentChatPro", {
   // ── 模式管理 IPC ──
   listModes: () => ipcRenderer.invoke("modes:list"),
   getMode: (id) => ipcRenderer.invoke("modes:get", id),
-  createMode: (input) => ipcRenderer.invoke("modes:create", input),
-  updateMode: (id, input) => ipcRenderer.invoke("modes:update", id, input),
+  // v3.49.2（用户令）：createMode/updateMode/deleteMode/exportModes/importModes 五桥随模式管理功能整链移除
   // v3.24.0 模型思考调节：挡位表查询（输入栏 Codex 风格面板按模型原生挡位渲染滑条）
   getThinkingProfile: (payload) => ipcRenderer.invoke("thinking:profile", payload),
   // v3.24.0 AI 选择题提问（ask_user）：气泡点选后把选择回传工具循环
   answerAskUser: (payload) => ipcRenderer.invoke("ask-user:answer", payload),
-  deleteMode: (id) => ipcRenderer.invoke("modes:delete", id),
-  exportModes: () => ipcRenderer.invoke("modes:export"),
-  importModes: (json) => ipcRenderer.invoke("modes:import", json),
   // ── Bridge IPC ──
   getBridgeStatus: () => ipcRenderer.invoke("bridge:status"),
   installBridge: () => ipcRenderer.invoke("bridge:install"),

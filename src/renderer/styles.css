@@ -1179,7 +1179,6 @@ textarea { resize: vertical; min-height: 60px; }
 .think-mode-chip-icon { font-size: 13px; }
 /* v3.49.0：侧边栏模式选择器移除后的承接——自定义模式「编辑 / 导入 / 导出」入口迁入
    思考面板工作模式行尾（小号 chips，不参与内置模式三 chip 的均分拉伸） */
-.think-mode-manage { flex: 0 0 auto; padding: 6px 8px; font-size: 11px; color: var(--text-tertiary); border-style: dashed; }
 /* v3.24.1：常显思考徽标移除，徽标态样式（.composer-mode-trigger.unsupported）一并清理 */
 /* ── v3.24.0 思考过程折叠块（气泡内 details） ── */
 .thinking-block { margin: 0 0 4px; padding: 6px 10px; border: 1px solid var(--border-sidebar); border-radius: 8px; background: var(--bg-deep); font-size: 12.5px; overflow: hidden; }

@@ -5697,8 +5697,8 @@ async function refreshComposerModePopup() {
     }
   };
 
-  // 工作模式快捷切换（三内置 chips）+ 模式管理 chips（v3.49.0 任务#5：侧边栏模式块删除后，
-  // 编辑/导入/导出三入口迁入此行尾 manage chips）
+  // 工作模式快捷切换（三内置 chips）。v3.49.2（用户令）：模式管理功能（编辑/导入/导出）
+  // 整链移除——模式切换仅剩内置三 chips（自定义模式时代功能下线，modes.json 旧自定义数据不再增删）
   modesRow.replaceChildren();
   slider.onchange = null;
   const modesRaw = window._cachedModes && window._cachedModes.length ? window._cachedModes : await window.agentChatPro.listModes();
@@ -5721,18 +5721,6 @@ async function refreshComposerModePopup() {
     });
     modesRow.append(chip);
   }
-  const manageChip = (label, title, handler) => {
-    const chip = document.createElement("button");
-    chip.type = "button";
-    chip.className = "think-mode-manage";
-    chip.textContent = label;
-    chip.title = title;
-    chip.addEventListener("click", handler);
-    modesRow.append(chip);
-  };
-  manageChip("编辑", "编辑工作模式参数（自定义模式可增删改）", () => openModeEditDialog());
-  manageChip("导入", "导入自定义工作模式（粘贴 JSON）", () => importWorkModes());
-  manageChip("导出", "导出全部自定义工作模式（复制 JSON 到剪贴板）", () => exportWorkModes());
 
   await buildSlider();
 }
@@ -6151,37 +6139,11 @@ function closeModeDropdown() {
   if (dropdown) dropdown.hidden = true;
 }
 
+// v3.49.2（用户令）：侧栏列表已删+编辑/导入/导出整链移除——本函数仅剩缓存刷新职责
+// （_cachedModes 供思考面板内置 chips/workModeId 切换链用；listModes 通道保留）
 async function refreshModeSelector() {
   try {
-    const modes = await window.agentChatPro.listModes();
-    window._cachedModes = modes;
-    const list = document.querySelector("#mode-list");
-    if (!list) return; // v3.49.0：侧栏列表已删，仅刷缓存（_cachedModes 供思考面板/编辑弹窗用）
-    list.replaceChildren();
-    for (const mode of modes) {
-      const item = document.createElement("div");
-      item.className = `mode-item${mode.id === currentModeId ? " active" : ""}`;
-      item.innerHTML = `<span class="mode-item-icon">${mode.icon}</span><div class="mode-item-info"><span class="mode-item-name">${mode.name}</span><span class="mode-item-desc">${mode.description}</span></div>`;
-      item.addEventListener("click", async () => {
-        currentModeId = mode.id;
-        updateModeDisplay(mode);
-        // 同步刷新输入栏弹出菜单高亮
-        await refreshComposerModePopup();
-        // 保存到设置
-        try {
-          const settings = await window.agentChatPro.saveSettings({ ...(await window.agentChatPro.loadSettings()), workModeId: mode.id });
-          populateSettings(settings);
-        } catch (error) { setConnection("模式切换失败：" + error.message, "error"); }
-        closeModeDropdown();
-      });
-      // 双击编辑模式
-      item.addEventListener("dblclick", (e) => {
-        e.stopPropagation();
-        closeModeDropdown();
-        openModeEditDialog(mode.id);
-      });
-      list.append(item);
-    }
+    window._cachedModes = await window.agentChatPro.listModes();
   } catch (error) { console.error("Failed to load modes:", error); }
 }
 
@@ -6209,207 +6171,16 @@ function updateModeDisplay(mode) {
   }
 }
 
-// v3.49.0 任务#5：模式导入/导出抽函数（原侧栏 #mode-import/#mode-export 绑定体，
-// 迁入思考面板 manage chips 后复用同一实现）
-async function importWorkModes() {
-  try {
-    const json = prompt("粘贴导出的模式 JSON：");
-    if (!json) return;
-    const result = await window.agentChatPro.importModes(json);
-    await refreshModeSelector();
-    setConnection(`导入成功：新增 ${result.added} 个模式`, "connected");
-  } catch (error) { alert("导入失败：" + error.message); }
-}
-
-async function exportWorkModes() {
-  try {
-    const json = await window.agentChatPro.exportModes();
-    await navigator.clipboard.writeText(json);
-    alert("自定义模式已复制到剪贴板。");
-  } catch (error) { alert("导出失败：" + error.message); }
-}
+// v3.49.2（用户令）：模式管理三功能（编辑/导入/导出）整链移除——原侧栏 #mode-import/#mode-export
+// 绑定体（v3.49.0 迁思考面板 manage chips）、#mode-edit-dialog 编辑弹窗全链（const 区/openModeEditDialog/
+// updatePermissionLabels/系统提示词预览/save/delete/绑定）全部删除；主进程 modes:create/update/delete/
+// export/import 五通道与 mode-manager 五函数同步下线。模式切换仅剩思考面板三内置 chips 唯一入口。
 
 // v3.49.0 任务#5：#mode-trigger/#mode-edit 顶层绑定删除（元素已不存在，绑定会 TypeError 白屏）；
 // 点外关闭监听保留（closest 空转安全——旧下拉 DOM 删除后恒判 true，closeModeDropdown 空转无害）
 document.addEventListener("click", (event) => {
   if (!event.target.closest(".mode-selector")) closeModeDropdown();
 });
-
-// ── 模式编辑弹窗 ──────────────────────────────────
-
-const modeEditDialog = document.querySelector("#mode-edit-dialog");
-const modeEditForm = document.querySelector("#mode-edit-form");
-const modeEditId = document.querySelector("#mode-edit-id");
-const modeEditIcon = document.querySelector("#mode-edit-icon");
-const modeEditName = document.querySelector("#mode-edit-name");
-const modeEditDesc = document.querySelector("#mode-edit-desc");
-const modeEditSystemPrompt = document.querySelector("#mode-edit-system-prompt");
-const modeEditMaxTokens = document.querySelector("#mode-edit-max-tokens");
-const modeEditThinking = document.querySelector("#mode-edit-thinking");
-const modeEditHallucination = document.querySelector("#mode-edit-hallucination");
-const modeEditEnergy = document.querySelector("#mode-edit-energy");
-const modeEditSkipPermissions = document.querySelector("#mode-edit-skip-permissions");
-const modeEditPermissionLabel = document.querySelector("#mode-edit-permission-label");
-const modeEditPermissionHint = document.querySelector("#mode-edit-permission-hint");
-const modeEditStatus = document.querySelector("#mode-edit-status");
-const modeEditTitle = document.querySelector("#mode-edit-title");
-const modeEditSubtitle = document.querySelector("#mode-edit-subtitle");
-const deleteModeBtn = document.querySelector("#delete-mode");
-const saveModeBtn = document.querySelector("#save-mode");
-
-function openModeEditDialog(modeId) {
-  modeEditStatus.textContent = "";
-  modeEditStatus.classList.remove("error");
-  if (modeId) {
-    // 编辑现有模式
-    const existing = window._cachedModes?.find((m) => m.id === modeId);
-    if (!existing) return;
-    modeEditId.value = existing.id;
-    modeEditIcon.value = existing.icon || "🔧";
-    modeEditName.value = existing.name || "";
-    modeEditDesc.value = existing.description || "";
-    modeEditSystemPrompt.value = existing.systemPrompt || "";
-    modeEditMaxTokens.value = String(existing.maxTokens || 8192);
-    modeEditThinking.value = existing.thinkingLevel || "none";
-    modeEditHallucination.value = existing.hallucinationControl || "standard";
-    modeEditEnergy.value = existing.energyPriority || "balanced";
-    modeEditSkipPermissions.checked = Boolean(existing.skipPermissions);
-    modeEditTitle.textContent = "编辑模式";
-    modeEditSubtitle.textContent = existing.isBuiltIn ? "内置模式参数不可修改" : "修改自定义模式参数";
-    deleteModeBtn.hidden = existing.isBuiltIn;
-    saveModeBtn.disabled = existing.isBuiltIn;
-    // 内置模式：只读
-    modeEditName.readOnly = existing.isBuiltIn;
-    modeEditIcon.readOnly = existing.isBuiltIn;
-    modeEditDesc.readOnly = existing.isBuiltIn;
-    updatePermissionLabels(existing.skipPermissions);
-  } else {
-    // 新建模式
-    modeEditId.value = "";
-    modeEditIcon.value = "🔧";
-    modeEditName.value = "";
-    modeEditDesc.value = "";
-    modeEditSystemPrompt.value = "";
-    modeEditMaxTokens.value = "8192";
-    modeEditThinking.value = "none";
-    modeEditHallucination.value = "standard";
-    modeEditEnergy.value = "balanced";
-    modeEditSkipPermissions.checked = false;
-    modeEditTitle.textContent = "新建模式";
-    modeEditSubtitle.textContent = "创建自定义工作模式";
-    deleteModeBtn.hidden = true;
-    saveModeBtn.disabled = false;
-    modeEditName.readOnly = false;
-    modeEditIcon.readOnly = false;
-    updatePermissionLabels(false);
-  }
-  modeEditDialog.showModal();
-  updateSystemPromptPreview();
-}
-
-function updatePermissionLabels(skipPermissions) {
-  modeEditPermissionLabel.textContent = skipPermissions ? "自动执行工具操作（跳过权限确认）— 已开启" : "自动执行工具操作（跳过权限确认）";
-  modeEditPermissionHint.textContent = skipPermissions ? "⚠️ 开启后 Agent 将自动执行所有工具操作，无需逐一确认。请仅在信任环境中使用。" : "开启后 Agent 将自动执行所有工具操作，无需逐一确认。";
-}
-
-modeEditSkipPermissions.addEventListener("change", () => {
-  updatePermissionLabels(modeEditSkipPermissions.checked);
-});
-
-// ── 系统提示词实时预览 ──────────────────────────────
-
-let promptPreviewTimer = null;
-
-function updateSystemPromptPreview() {
-  const text = modeEditSystemPrompt.value.trim();
-  const section = document.querySelector("#system-prompt-preview-section");
-  const preview = document.querySelector("#system-prompt-preview");
-  section.hidden = !text;
-  if (!text) {
-    preview.textContent = "";
-    preview.classList.remove("rendered");
-    return;
-  }
-  // 防抖：300ms 后渲染 Markdown
-  clearTimeout(promptPreviewTimer);
-  promptPreviewTimer = setTimeout(async () => {
-    try {
-      const html = await window.agentChatPro.renderMarkdown(text);
-      preview.innerHTML = html;
-      preview.classList.add("rendered");
-      bindExternalLinks(preview); // v3.15.7 链接拦截收编到通用函数
-    } catch {
-      preview.textContent = text;
-      preview.classList.remove("rendered");
-    }
-  }, 300);
-}
-
-modeEditSystemPrompt.addEventListener("input", updateSystemPromptPreview);
-
-document.querySelector("#close-mode-edit").addEventListener("click", () => modeEditDialog.close());
-document.querySelector("#cancel-mode-edit").addEventListener("click", () => modeEditDialog.close());
-
-deleteModeBtn.addEventListener("click", async () => {
-  const id = modeEditId.value;
-  if (!id) return;
-  const mode = window._cachedModes?.find((m) => m.id === id);
-  if (!mode || mode.isBuiltIn) return;
-  if (!confirm(`确定删除模式"${mode.name}"吗？此操作不可撤销。`)) return;
-  try {
-    await window.agentChatPro.deleteMode(id);
-    if (currentModeId === id) {
-      currentModeId = "regular";
-      const regular = await window.agentChatPro.getMode("regular");
-      if (regular) updateModeDisplay(regular);
-      const settings = await window.agentChatPro.loadSettings();
-      await window.agentChatPro.saveSettings({ ...settings, workModeId: "regular" });
-    }
-    await refreshModeSelector();
-    modeEditDialog.close();
-    setConnection("模式已删除", "connected");
-  } catch (error) { modeEditStatus.textContent = error.message; modeEditStatus.classList.add("error"); }
-});
-
-modeEditForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const id = modeEditId.value;
-  const input = {
-    icon: modeEditIcon.value.trim() || "🔧",
-    name: modeEditName.value.trim(),
-    description: modeEditDesc.value.trim(),
-    systemPrompt: modeEditSystemPrompt.value.trim(),
-    maxTokens: Number(modeEditMaxTokens.value) || 8192,
-    thinkingLevel: modeEditThinking.value,
-    hallucinationControl: modeEditHallucination.value,
-    energyPriority: modeEditEnergy.value,
-    skipPermissions: modeEditSkipPermissions.checked
-  };
-  if (!input.name) { modeEditStatus.textContent = "模式名称不能为空。"; modeEditStatus.classList.add("error"); return; }
-  try {
-    let result;
-    if (id) {
-      result = await window.agentChatPro.updateMode(id, input);
-    } else {
-      result = await window.agentChatPro.createMode(input);
-    }
-    // 如果编辑的是当前模式，刷新显示
-    if (result.id === currentModeId) {
-      updateModeDisplay(result); // v3.24.0：图标随 mode.icon（自定义模式自定义图标不再被布尔覆盖吃掉）
-    }
-    await refreshModeSelector();
-    modeEditDialog.close();
-    setConnection(id ? "模式已更新" : "模式已创建", "connected");
-  } catch (error) { modeEditStatus.textContent = error.message; modeEditStatus.classList.add("error"); }
-});
-
-modeEditDialog.addEventListener("close", () => {
-  modeEditStatus.textContent = "";
-  modeEditStatus.classList.remove("error");
-});
-
-// v3.49.0 任务#5：#mode-import/#mode-export 顶层绑定删除（元素随侧栏块删除）——
-// 实现抽为 importWorkModes/exportWorkModes，由思考面板 manage chips 承接
 
 // ── 网络配置 UI ─────────────────────────────────
 

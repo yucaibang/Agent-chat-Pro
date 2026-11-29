@@ -82,13 +82,13 @@ async function runTests() {
     assert.ok(!/\.querySelectorAll\("a\[href\]"\)\.forEach/.test(rest), "renderAssistant 不应残留裸 querySelectorAll 链接循环");
   });
 
-  await test("文件预览链接拦截收编到 bindExternalLinks", () => {
+  await test("文件预览链接拦截收编到 bindExternalLinks（v3.49.2 滚更：模式编辑弹窗预览段整链移除→收编语义由消息渲染等保留消费点延续）", () => {
     const i = rendererSrc.indexOf("preview.innerHTML = html;");
-    assert.ok(i >= 0, "preview 赋值段应存在");
-    const seg = rendererSrc.slice(i, i + 400);
-    assert.ok(/bindExternalLinks\(preview\)/.test(seg), "preview 段应改用 bindExternalLinks(preview)");
-    const after = rendererSrc.slice(i, rendererSrc.indexOf("} catch", i));
-    assert.ok(!/preview\.querySelectorAll\("a\[href\]"\)/.test(after), "preview 不应残留裸链接循环");
+    assert.ok(i < 0, "v3.49.2 滚更：弹窗系统提示词预览段整链移除（preview.innerHTML 形态 0 残留）");
+    // 收编语义本体仍在册：bindExternalLinks 通用函数+消息渲染消费点（v3.15.7 修复语义不断链）
+    assert.ok(rendererSrc.includes("function bindExternalLinks"), "bindExternalLinks 通用函数在册");
+    assert.ok(/bindExternalLinks\(/.test(rendererSrc), "存在至少一个保留消费点（消息渲染/外部内容渲染）");
+    assert.ok(!/preview\.querySelectorAll\("a\[href\]"\)/.test(rendererSrc), "preview 裸链接循环形态零残留（旧反模式不得再现）");
   });
 
   await test("根修①：设置页密钥提示 innerHTML 后重新绑定注册链接", () => {
