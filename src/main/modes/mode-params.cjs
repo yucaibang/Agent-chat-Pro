@@ -50,9 +50,11 @@ function buildCommandWithMode(modeId, prompt, sessionId, config) {
   // 该字段仅对云端 API 请求体与 Bridge（Agent SDK options.maxTokens）生效，
   // 命令行路径一律不透传，mode.maxTokens 数据本体保留不清理
 
-  // thinkingLevel（v3.49.3 顺修）：THINKING_MAP 值形如 "--thinking-level medium"（带空格），
-  // 此前 push 成单个数组元素 → shellQuote 后成 '--thinking-level medium' 一个 argv →
-  // 远程 claude CLI 报 unknown option '--thinking-level medium'（实测 argv 切分单串不拆）。
+  // thinkingLevel（v3.49.3 顺修两件）：①官方 claude CLI 根本没有 --thinking-level
+  //   （2.1.288/2.1.309 两端 doctor 实测均 unknown option）→ THINKING_MAP 已换值
+  //   "--effort <level>"（现行 CLI 思考控制点，合法值 low/medium/high/xhigh/max）；
+  //   ②THINKING_MAP 值带空格，此前 push 成单个数组元素 → shellQuote 后成
+  //   '--effort medium' 一个 argv → 虚构 unknown option（实测 argv 切分单串不拆）。
   // 拆成「flag + 档位」两个参数传递
   const thinkingFlag = THINKING_MAP[mode.thinkingLevel];
   if (thinkingFlag) {
@@ -213,9 +215,11 @@ function buildLocalArgsWithMode(modeId, sessionId, config) {
   // 该字段仅对云端 API 请求体与 Bridge（Agent SDK options.maxTokens）生效，
   // 命令行路径一律不透传，mode.maxTokens 数据本体保留不清理
 
-  // thinkingLevel（v3.49.3 顺修）：THINKING_MAP 值形如 "--thinking-level medium"（带空格），
-  // 此前 push 成单个数组元素 → shellQuote 后成 '--thinking-level medium' 一个 argv →
-  // 远程 claude CLI 报 unknown option '--thinking-level medium'（实测 argv 切分单串不拆）。
+  // thinkingLevel（v3.49.3 顺修两件）：①官方 claude CLI 根本没有 --thinking-level
+  //   （2.1.288/2.1.309 两端 doctor 实测均 unknown option）→ THINKING_MAP 已换值
+  //   "--effort <level>"（现行 CLI 思考控制点，合法值 low/medium/high/xhigh/max）；
+  //   ②THINKING_MAP 值带空格，此前 push 成单个数组元素 → shellQuote 后成
+  //   '--effort medium' 一个 argv → 虚构 unknown option（实测 argv 切分单串不拆）。
   // 拆成「flag + 档位」两个参数传递
   const thinkingFlag = THINKING_MAP[mode.thinkingLevel];
   if (thinkingFlag) {

@@ -5029,10 +5029,11 @@ function closeComposerModePopup() {
 // v3.24.2：挡位序 eco 最前（用户拍板）→ 默认 → 强度递增；文案统一 轻度/中等/最高
 // v3.49.0：ECO 改真实省（原「零注入」被用户实测证伪：默认档 vs eco 档同发一个问号 token 仅差 15
 // ——零注入=服务商用默认高挡思考）。云端映射该模型最低挡（开关族 off/effort 族 minimal|low），
-// SSH/本机 claude 强制 --thinking-level low（主进程 mode-defaults THINKING_MAP 同步改）。
+// SSH/本机 claude 强制 --effort low（v3.49.3：官方 claude CLI 无 --thinking-level
+// ——2.1.288/2.1.309 doctor 实测均 unknown option——主进程 THINKING_MAP 已换 --effort）。
 const THINK_SSH_LEVELS = [
-  { id: "eco", label: "ECO", hint: "真实省 token：强制浅思考（--thinking-level low）" },
-  { id: "off", label: "默认", hint: "不传 --thinking-level（CLI 默认）" },
+  { id: "eco", label: "ECO", hint: "真实省 token：强制浅思考（--effort low）" },
+  { id: "off", label: "默认", hint: "不传 --effort（CLI 默认）" },
   { id: "low", label: "轻度", hint: "较浅思考，省 token 且更快" },
   { id: "medium", label: "中等", hint: "常规深度（Claude 默认档位）" },
   { id: "high", label: "最高", hint: "最深思考，适合复杂任务" }

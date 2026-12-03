@@ -76,7 +76,8 @@ function validateMaxTokens(value) {
 }
 
 function validateThinkingLevel(value) {
-  // v3.24.2：加入 eco 挡；v3.49.0：eco 改真实省（--thinking-level low，旧零注入口径已证伪）
+  // v3.24.2：加入 eco 挡；v3.49.0：eco 改真实省（强制浅思考，旧零注入口径已证伪）；
+  // v3.49.3：CLI 落点换 --effort（官方无 --thinking-level，2.1.288/2.1.309 doctor 实测）
   return ["eco", "none", "low", "medium", "high"].includes(value) ? value : "none";
 }
 

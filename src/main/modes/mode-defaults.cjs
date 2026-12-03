@@ -79,15 +79,20 @@ const ENERGY_MAP = {
   economy: { maxTurns: 5 }
 };
 
-/** 思考等级映射 */
+/** 思考等级映射（v3.49.3：--thinking-level → --effort）
+ *  v3.49.3 实测实锤：官方 claude CLI 根本没有 --thinking-level（2.1.288/2.1.309 两端
+ *  doctor 均报 unknown option）——P5 时代引入即无效，一直被 .99 的 bridge 通道与
+ *  --max-tokens 先炸掩盖至今。现行 CLI 思考控制点=--effort <level>（doctor 实测合法值
+ *  low/medium/high/xhigh/max；非法值仅 Warning 降级默认不报错，minimal 挡不存在） */
 const THINKING_MAP = {
   none: "",
   // v3.24.2 曾=零注入（CLI 与默认同）——v3.49.0 用户实测实锤虚假节省（默认档 vs eco 档
   // 同发一个问号 token 仅差 15）：零注入=服务商用默认高挡思考。改真实省：eco 强制浅思考档
-  eco: "--thinking-level low",
-  low: "--thinking-level low",
-  medium: "--thinking-level medium",
-  high: "--thinking-level high"
+  // （--effort 无 minimal 挡，落最低合法挡 low）
+  eco: "--effort low",
+  low: "--effort low",
+  medium: "--effort medium",
+  high: "--effort high"
 };
 
 /** maxTokens 合法值 */

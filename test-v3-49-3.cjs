@@ -14,9 +14,15 @@
  *   修复：两处 CLI builder 的 --max-tokens 拼装移除（注释在案）；mode.maxTokens 数据本体
  *     保留不清理——合法消费面=云端 API 请求体（cloud-chat buildChatBody/buildAnthropicBody
  *     max_tokens）+ Bridge（agent-sdk-bridge options.maxTokens=Number(start.maxTokens)）。
- *   顺修（同路相邻 bug）：THINKING_MAP 值带空格（"--thinking-level medium"）被单元素 push
- *     → shellQuote 后一个 argv → 虚构 unknown option '--thinking-level medium'——拆 flag+档
- *     位两参数传递（SSH shell 引号与本机 spawn 数组两链同修）。
+ *   顺修①（同路相邻 bug）：THINKING_MAP 值带空格，此前 push 成单个数组元素 → shellQuote
+ *     后一个 argv → 虚构 unknown option——拆「flag + 档位」两参数传递（SSH shell 引号与
+ *     本机 spawn 数组两链同修）。
+ *   顺修②（升级波次，同版号新 commit 重发沿 v3.25.1 先例）：官方 claude CLI 根本没有
+ *     --thinking-level（2.1.288/2.1.309 两端 doctor 实测均 unknown option——P5 时代引入即
+ *     无效，被 .99 bridge 通道与本 bug 先炸掩盖至今）→ THINKING_MAP 四挡换值
+ *     --effort <low|medium|high>（现行 CLI 思考控制点；doctor 实测合法值
+ *     low/medium/high/xhigh/max，非法值仅 Warning 降级默认，minimal 挡不存在），
+ *     eco 落最低合法挡 low，v3.49.0 真实省语义保留。
  *
  * A 组行为级（electron mock + 真跑两个 builder + 数据本体保留面）
  * B 组源码锚（CLI 0 残留调用形态锚 + 合法消费面在册锚——按 v3.49.2 教训锚引号形态）
@@ -40,6 +46,7 @@ const sshSrc = read("src/main/ssh.cjs");
 const localSrc = read("src/main/local.cjs");
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
 const readme = read("README.md");
+const defaultsSrc = read("src/main/modes/mode-defaults.cjs");
 
 let passed = 0;
 let failed = 0;
@@ -95,17 +102,19 @@ async function runBehaviorTests() {
       "mode-manager 校验链保留（数据本体不动）");
   });
 
-  await test("A4 顺修：thinking 挡位拆成两个 argv（flag+档位），单引号整串形态绝迹", () => {
+  await test("A4 顺修：thinking 挡位=--effort 两 argv（flag+档位），--thinking-level 绝迹", () => {
     const cmd = mp.buildCommandWithMode("regular", "你好", null, {});
-    assert.ok(cmd.includes("'--thinking-level' 'medium'"),
-      `直连命令行挡位应为两个单引号参数（实际：${cmd.slice(0, 220)}）`);
-    assert.ok(!cmd.includes("'--thinking-level medium"), "不得再出现带空格整体单引号形态");
+    assert.ok(cmd.includes("'--effort' 'medium'"),
+      `直连命令行挡位应为 '--effort' 'medium' 两个单引号参数（实际：${cmd.slice(0, 240)}）`);
+    assert.ok(!cmd.includes("--thinking-level"),
+      "官方 CLI 无 --thinking-level（2.1.288/2.1.309 doctor 实测），命令行不得再透传旧挡位 flag");
 
     const args = mp.buildLocalArgsWithMode("regular", null, {});
-    const at = args.indexOf("--thinking-level");
+    const at = args.indexOf("--effort");
     assert.ok(at >= 0 && args[at + 1] === "medium",
-      `本机 spawn 挡位应为相邻两元素（实际：${JSON.stringify(args.slice(Math.max(0, at - 1), at + 3))}）`);
-    assert.ok(!args.includes("--thinking-level medium"), "本机 argv 不得再含带空格单元素形态");
+      `本机 spawn 挡位应为相邻两元素 --effort/medium（实际：${JSON.stringify(args.slice(Math.max(0, at - 1), at + 3))}）`);
+    assert.ok(!args.includes("--thinking-level medium") && !args.includes("--thinking-level"),
+      "本机 argv 不得再含任何 --thinking-level 形态（整串/拆分均绝迹）");
   });
 
   fs.rmSync(dir, { recursive: true, force: true });
@@ -145,6 +154,16 @@ async function runAnchorTests() {
       "ssh.cjs direct-cli 分支接线在册");
     assert.ok(localSrc.includes("buildLocalArgsWithMode(config.workModeId || \"regular\""),
       "local.cjs 本机 spawn 接线在册");
+  });
+
+  await test("B6 THINKING_MAP 换值 --effort（赋值形态锚 + 旧值赋值形态 0 残留）", () => {
+    assert.ok(defaultsSrc.includes('eco: "--effort low"'), "eco=--effort low（最低合法挡，v3.49.0 真实省语义保留）");
+    assert.ok(defaultsSrc.includes('low: "--effort low"'), "low=--effort low");
+    assert.ok(defaultsSrc.includes('medium: "--effort medium"'), "medium=--effort medium");
+    assert.ok(defaultsSrc.includes('high: "--effort high"'), "high=--effort high");
+    assert.ok(!defaultsSrc.includes('eco: "--thinking-level'), "旧值赋值形态 0 残留（eco）");
+    assert.ok(!defaultsSrc.includes('medium: "--thinking-level'), "旧值赋值形态 0 残留（medium）");
+    assert.ok(defaultsSrc.includes("--effort <level>"), "换挡声明注释在案（现行 CLI 思考控制点）");
   });
 }
 

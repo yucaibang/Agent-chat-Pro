@@ -5,7 +5,8 @@
  *
  *   ① eco 真实省（用户实测：默认档 vs eco 发问号 token 仅差 15=v3.24.2 零注入旧语义虚假节省实锤）
  *     ——云端 ecoChoiceFor 映射该模型真实最低挡（off/minimal/low/兜底首挡）；anthropic eco→off；
- *      SSH/本机 THINKING_MAP.eco=--thinking-level low（resolveMode 汇聚点一处覆盖四链）
+ *      SSH/本机 THINKING_MAP.eco 强制浅思考（v3.49.3 起 CLI 落点=--effort low：官方无
+ *      --thinking-level；resolveMode 汇聚点一处覆盖四链）
  *   ② 思考程度框缩短 ③ 挡位文案挪轨道上方+meta 居中+英标小写统一
  *   ④ 云端顶行可点快捷切换模型（∧/∨ 箭头+浮层=拉取清单+视觉/文本分组）⑤ 侧栏模式选择块删除
  *     （编辑/导入/导出迁思考面板 manage chips）⑥ 主区顶部文案清理 ⑦ 折叠卡状态色（执行中黄/失败红）
@@ -49,8 +50,8 @@ function test(name, fn) {
 /* ═══════════ A 组：eco 真实省行为级 ═══════════ */
 
 async function runEcoTests() {
-  await test("A1 THINKING_MAP.eco=--thinking-level low（SSH/本机/群成员四链汇聚点）", () => {
-    assert.strictEqual(defaults.THINKING_MAP.eco, "--thinking-level low", "v3.49.0：eco 改真实省强制浅思考");
+  await test("A1 THINKING_MAP.eco 强制浅思考（v3.49.3 起=--effort low；SSH/本机/群成员四链汇聚点）", () => {
+    assert.strictEqual(defaults.THINKING_MAP.eco, "--effort low", "v3.49.0：eco 改真实省强制浅思考（v3.49.3 CLI 落点换 --effort）");
     assert.strictEqual(defaults.THINKING_MAP.none, "", "none 挡语义不变（不传 flag）");
     assert.ok(modeParamsSrc.includes("THINKING_MAP[mode.thinkingLevel]"), "mode-params 汇聚点在册（一处改全链覆盖）");
     assert.ok(managerSrc.includes('v3.49.0：eco 改真实省'), "mode-manager validateThinkingLevel 注释与新语义同步");
@@ -98,9 +99,9 @@ async function runEcoTests() {
   });
 
   await test("A7 渲染层 eco 文案与主进程同源（SSH hint + 云端前置 hint 双锚）", () => {
-    assert.ok(rendererSrc.includes("真实省 token：强制浅思考（--thinking-level low）"), "THINK_SSH_LEVELS.eco hint=真实省");
+    assert.ok(rendererSrc.includes("真实省 token：强制浅思考（--effort low）"), "THINK_SSH_LEVELS.eco hint=真实省（v3.49.3 hint 随 --effort 换挡）");
     assert.ok(rendererSrc.includes('hint: "真实省 token：强制该模型最低思考（关思考或最低挡）"'), "云端前置 eco hint=真实省");
-    assert.ok(read("src/main/thinking-levels.cjs").includes("真实省 token：强制浅思考（--thinking-level low）"), "SSH_LEVELS 主进程 hint 同步");
+    assert.ok(read("src/main/thinking-levels.cjs").includes("真实省 token：强制浅思考（--effort low）"), "SSH_LEVELS 主进程 hint 同步");
   });
 }
 

@@ -16,7 +16,8 @@
  * 设计：resolveThinkingProfile(provider, model) 按服务商+模型返回该模型的「原生挡位集」，
  * 输入栏面板按挡位集渲染滑条；applyOpenAiThinking / applyAnthropicThinking 把用户选的挡位
  * 注入请求体（未命中模型/未选择挡位 → 零注入，绝不给未知端点乱传参数）。
- * SSH/本机 claude 引擎不走此表——走工作模式 thinkingLevel（--thinking-level，已有机制）。
+ * SSH/本机 claude 引擎不走此表——走工作模式 thinkingLevel（v3.49.3 起 CLI 落点=--effort，
+ * 官方 claude CLI 无 --thinking-level，2.1.288/2.1.309 doctor 实测均 unknown option）。
  */
 
 const SS = { off: "关", minimal: "最低", low: "低", medium: "中", high: "高", xhigh: "超高", ultra: "Ultra", max: "Max", on: "开", auto: "自动", none: "关", dynamic: "动态" };
@@ -42,12 +43,13 @@ function levelLabel(level) {
   return `${SS[raw.id] || raw.id}`;
 }
 
-/** SSH / 本机 claude 引擎挡位（模式 thinkingLevel 同款语义，none=不传 --thinking-level）
- *  v3.24.2：eco 挡插最前；v3.49.0：eco 改真实省（--thinking-level low 强制浅思考，
- *  旧「零注入=CLI 默认挡」被用户实测证伪为虚假节省），挡位文案统一 默认/轻度/中等/最高 */
+/** SSH / 本机 claude 引擎挡位（模式 thinkingLevel 同款语义，none=不传 --effort）
+ *  v3.24.2：eco 挡插最前；v3.49.0：eco 改真实省（强制浅思考，旧「零注入=CLI 默认挡」
+ *  被用户实测证伪为虚假节省），挡位文案统一 默认/轻度/中等/最高；
+ *  v3.49.3：CLI 落点换 --effort（官方无 --thinking-level） */
 const SSH_LEVELS = [
-  { id: "eco", label: "ECO", hint: "真实省 token：强制浅思考（--thinking-level low）" },
-  { id: "off", label: "默认", hint: "不传 --thinking-level（CLI 默认）" },
+  { id: "eco", label: "ECO", hint: "真实省 token：强制浅思考（--effort low）" },
+  { id: "off", label: "默认", hint: "不传 --effort（CLI 默认）" },
   { id: "low", label: "轻度", hint: "较浅思考，省 token 且更快" },
   { id: "medium", label: "中等", hint: "常规深度（Claude 默认档位）" },
   { id: "high", label: "最高", hint: "最深思考，适合复杂任务" }

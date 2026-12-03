@@ -627,7 +627,7 @@ async function runV3242Tests() {
 
   await test("W2 THINKING_MAP.eco 真实省 + eco 注入映射该模型最低挡（云/SSH 双链；v3.49.0 任务#1 推翻 v3.24.2 零注入旧语义——用户实测默认档 vs eco 发问号 token 仅差 15=虚假节省实锤）", () => {
     const defaultsSrc = fs.readFileSync(path.join(ROOT, "src", "main", "modes", "mode-defaults.cjs"), "utf8");
-    assert.ok(defaultsSrc.includes('eco: "--thinking-level low"'), "THINKING_MAP.eco = --thinking-level low（v3.49.0 真实省：SSH/本机链强制浅思考）");
+    assert.ok(defaultsSrc.includes('eco: "--effort low"'), "THINKING_MAP.eco = --effort low（v3.49.0 真实省强制浅思考；v3.49.3 官方 CLI 无 --thinking-level 换挡）");
     // 云端注入器真测：eco → ecoChoiceFor(levels) 映射该模型真实最低挡（开关系=off 关思考，真省零开销）
     const body = { model: "glm-5", messages: [] };
     assert.strictEqual(levels.applyOpenAiThinking(body, { provider: "zhipu", model: "glm-5", choice: "eco" }), true, "GLM-5 eco 挡 → 映射 off 注入（真实省）");
