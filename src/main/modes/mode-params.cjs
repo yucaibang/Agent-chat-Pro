@@ -45,12 +45,24 @@ function buildCommandWithMode(modeId, prompt, sessionId, config) {
     if (cleanModel) args.push("--model", cleanModel);
   }
 
-  // maxTokens
-  if (mode.maxTokens) args.push("--max-tokens", String(mode.maxTokens));
+  // maxTokens：不透传 CLI（v3.49.3）——claude CLI 没有 --max-tokens 选项
+  // （2.1.x 实测 unknown option '--max-tokens'，直连/本机新会话首聊必炸）；
+  // 该字段仅对云端 API 请求体与 Bridge（Agent SDK options.maxTokens）生效，
+  // 命令行路径一律不透传，mode.maxTokens 数据本体保留不清理
 
-  // thinkingLevel
+  // thinkingLevel（v3.49.3 顺修）：THINKING_MAP 值形如 "--thinking-level medium"（带空格），
+  // 此前 push 成单个数组元素 → shellQuote 后成 '--thinking-level medium' 一个 argv →
+  // 远程 claude CLI 报 unknown option '--thinking-level medium'（实测 argv 切分单串不拆）。
+  // 拆成「flag + 档位」两个参数传递
   const thinkingFlag = THINKING_MAP[mode.thinkingLevel];
-  if (thinkingFlag) args.push(thinkingFlag);
+  if (thinkingFlag) {
+    const spaceAt = thinkingFlag.indexOf(" ");
+    if (spaceAt > 0) {
+      args.push(thinkingFlag.slice(0, spaceAt), thinkingFlag.slice(spaceAt + 1));
+    } else {
+      args.push(thinkingFlag);
+    }
+  }
 
   // 权限模式：SSH 直连无法交互确认权限，统一使用 bypassPermissions
   // Bridge 模式通过 onPermissionRequest 回调实现交互式确认
@@ -196,12 +208,24 @@ function buildLocalArgsWithMode(modeId, sessionId, config) {
     if (cleanModel) args.push("--model", cleanModel);
   }
 
-  // maxTokens
-  if (mode.maxTokens) args.push("--max-tokens", String(mode.maxTokens));
+  // maxTokens：不透传 CLI（v3.49.3）——claude CLI 没有 --max-tokens 选项
+  // （2.1.x 实测 unknown option '--max-tokens'，直连/本机新会话首聊必炸）；
+  // 该字段仅对云端 API 请求体与 Bridge（Agent SDK options.maxTokens）生效，
+  // 命令行路径一律不透传，mode.maxTokens 数据本体保留不清理
 
-  // thinkingLevel
+  // thinkingLevel（v3.49.3 顺修）：THINKING_MAP 值形如 "--thinking-level medium"（带空格），
+  // 此前 push 成单个数组元素 → shellQuote 后成 '--thinking-level medium' 一个 argv →
+  // 远程 claude CLI 报 unknown option '--thinking-level medium'（实测 argv 切分单串不拆）。
+  // 拆成「flag + 档位」两个参数传递
   const thinkingFlag = THINKING_MAP[mode.thinkingLevel];
-  if (thinkingFlag) args.push(thinkingFlag);
+  if (thinkingFlag) {
+    const spaceAt = thinkingFlag.indexOf(" ");
+    if (spaceAt > 0) {
+      args.push(thinkingFlag.slice(0, spaceAt), thinkingFlag.slice(spaceAt + 1));
+    } else {
+      args.push(thinkingFlag);
+    }
+  }
 
   // 权限模式：本机模式同样无法交互确认权限，统一使用 bypassPermissions
   args.push("--allow-dangerously-skip-permissions", "--permission-mode", "bypassPermissions");

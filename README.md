@@ -2,9 +2,9 @@
 
 **Windows 上远程跑 Claude Code 的 GUI 客户端** —— SSH 到你的 NAS / 服务器，开箱即用；顺带把十家 AI 服务商装进同一个界面。
 
-[![Version](https://img.shields.io/badge/version-3.49.2-blue.svg)]()
+[![Version](https://img.shields.io/badge/version-3.49.3-blue.svg)]()
 [![Platform](https://img.shields.io/badge/platform-Windows-green.svg)]()
-[![Tests](https://img.shields.io/badge/tests-72%20files%20green-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/tests-73%20files%20green-brightgreen.svg)]()
 
 > **Agent Chat Pro** — A Windows desktop app that runs Claude Code on your own remote machines (NAS / server) over SSH, chats directly with 10+ AI providers, or drives local engines — all in one interface.
 >
@@ -233,7 +233,7 @@ node scripts/build-pipeline.cjs bridge   # Bridge Edition（阉割版产物线�
 | v3.24.x | 思考挡位/元信息、ask_user、开发面板及插件化 |
 | v3.40 ~ v3.44 | 模型页扩容、更新链三线路、应用内自动更新上线 |
 | v3.45 ~ v3.48 | 官网 manifest 主位接入、SSH 文件修复三实锤、云办公加固 |
-| v3.49.x | eco 真实省挡位、快捷切换模型、颜色板、启动检测红条、界面收拢 |
+| v3.49.x | eco 真实省挡位、快捷切换模型、颜色板、启动检测红条、界面收拢、SSH/本机 --max-tokens 不透传修复 |
 
 详细变更见各 Release 说明。
 
