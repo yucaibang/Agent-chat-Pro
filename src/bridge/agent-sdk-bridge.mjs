@@ -302,6 +302,18 @@ async function main() {
       emit(message);
       if (message?.type === "result") emit({ type: "bridge_turn_complete", protocolVersion: PROTOCOL_VERSION });
     }
+  } catch (error) {
+    // v3.49.4 群聊桥修复②：打断收口。实测（2026-12-03）CLI 2.1.309 收到 interrupt 后
+    // 退出码恒为 1，SDK 0.3.x 的 getProcessExitError 无法区分「打断」与「真崩」，会把
+    // 迭代流抛出 fatal（process exited with code 1），旧逻辑随即 main().catch →
+    // stderr 写「Agent SDK bridge failed」+ exit 1 → 客户端把打断回合渲染成报错。
+    // 打断属于用户主动收口：发 bridge_interrupt_closed 通知客户端按取消语义收尾，
+    // 进程以 0 退出，不再制造假 fatal。
+    if (interruptPending) {
+      emit({ type: "bridge_interrupt_closed", protocolVersion: PROTOCOL_VERSION });
+    } else {
+      throw error;
+    }
   } finally {
     if (forceCloseTimer) clearTimeout(forceCloseTimer);
     messages.close();
@@ -313,6 +325,12 @@ async function main() {
 }
 
 main().catch((error) => {
+  // v3.49.4 群聊桥修复②：打断路径的迟到异常（force-close 后迭代器残留抛错等）
+  // 同样按用户取消收口——exit 0，不写 bridge failed stderr。
+  if (interruptPending) {
+    process.stdout.write(JSON.stringify({ type: "bridge_interrupt_closed", protocolVersion: PROTOCOL_VERSION }) + "\n");
+    return;
+  }
   process.stderr.write(`Agent SDK bridge failed: ${String(error?.stack || error)}\n`);
   process.exitCode = 1;
 });

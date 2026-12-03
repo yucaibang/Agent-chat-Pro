@@ -820,6 +820,25 @@ function runClaude(config, message, sessionId, attachments = [], callbacks = {})
       return bridgeMode ? executeBridge() : executeDirect();
     }
 
+    // v3.49.4 群聊桥修复③：CLI 退场分类收口。
+    // 实测（2026-12-03 群聊排障）：CLI 2.1.309 被打断后退出码恒为 1，SDK 0.3.x 会把它
+    // 包装成 fatal（「Claude Code process exited with code 1」），stderr 里还附着全程累积的
+    // [claude-code:unrecognized_model] 标题生成噪音（generate_session_title 的 haiku 路径、
+    // sdk 路径的 [1m] 上下文标记——两者都是后端 ollama 不认模型名的噪音，CLI 内部自行吞掉）。
+    // 旧逻辑 exitCode!==0 一律把 stderr 全文（含 stack trace）friendlyClaudeLaunchError 后
+    // 抛给 UI → 群聊成员气泡被大段英文报错轰炸 → 用户观感「输出之前先报错」。
+    // 三类收口：productive（本回合已有产出）按完成收口不炸失败气泡；
+    // model-adapter-noise（零产出+模型适配噪音）给中文短提示；其余走原 friendly 路径。
+    function classifyClaudeExitFailure(stderrText) {
+      if (responseText || tools.size || nextSessionId) return "productive";
+      if (/unrecognized_model|generate_session_title/i.test(stderrText)) return "model-adapter-noise";
+      return "fatal";
+    }
+
+    const MODEL_ADAPTER_NOISE_HINT =
+      "Claude 在会话启动阶段未能识别当前模型名（标题生成/上下文标记所致），本回合未收到回复。"
+      + "可直接重发消息；若反复出现，请在设置中把模型名改为不带 [1m]/[128k] 后缀的标准名称。";
+
     function executeDirect() {
       return new Promise((resolve, reject) => {
         if (cancelled) return reject(cancellationError());
@@ -832,17 +851,27 @@ function runClaude(config, message, sessionId, attachments = [], callbacks = {})
           stream.on("close", (code) => {
             if (channel === stream) channel = undefined;
             handleEvents(parser.finish());
+            const stderrText = cleanError(stderr);
             callbacks.onLog?.("claude_command_close", {
               exitCode: code,
               cancelled,
               receivedTextLength: responseText.length,
               sessionId: nextSessionId || sessionId || "",
-              stderr: cleanError(stderr),
+              stderr: stderrText,
               transport: "direct-cli"
             });
             if (cancelled) return reject(cancellationError());
             if (code === undefined || code === null) return reject(asConnectionFailure(new Error("SSH 数据流意外中断。")));
-            if (code !== 0) return reject(new Error(friendlyClaudeLaunchError(cleanError(stderr) || `Claude 已退出（代码 ${code}）。`, { host: config.host })));
+            if (code !== 0) {
+              // v3.49.4 群聊桥修复③：退场分类收口（见 classifyClaudeExitFailure）
+              const outcome = classifyClaudeExitFailure(stderrText);
+              if (outcome === "productive") {
+                callbacks.onLog?.("claude_exit_noisy_but_productive", { exitCode: code, stderrPreview: stderrText.slice(0, 300), receivedTextLength: responseText.length, toolCount: tools.size });
+                return resolve();
+              }
+              if (outcome === "model-adapter-noise") return reject(new Error(MODEL_ADAPTER_NOISE_HINT));
+              return reject(new Error(friendlyClaudeLaunchError(stderrText || `Claude 已退出（代码 ${code}）。`, { host: config.host })));
+            }
             resolve();
           });
         });
@@ -856,14 +885,16 @@ function runClaude(config, message, sessionId, attachments = [], callbacks = {})
           if (error) return reject(asConnectionFailure(error));
           channel = stream;
           const startPrompt = message + attachmentNote;
-          stream.write(JSON.stringify({
-            type: "start",
-            prompt: startPrompt,
-            automatic: Boolean(config.skipPermissions),
-            workingDirectory: config.workingDirectory || home,
-            claudePath: resolvedClaude,
-            sessionId: sessionId || ""
-          }) + "\n");
+          // v3.49.4 群聊桥修复①：start 消息改经 buildBridgeStartWithMode 构建。
+          // 旧手写形态把 modelConfig/thinkingLevel/maxTokens/systemPrompt/hallucinationControl/
+          // energyPriority 全部丢在门外——桥端已备好的 sanitizeModelName + modelOverrides
+          // （Claude 内部 ID → 用户模型，救标题生成的 haiku 路径）从未生效，等价于沉睡代码。
+          // automatic/claudePath/workingDirectory 沿用既有行为覆盖（与 mode 数据解耦，权限审批形态不变）。
+          const startMessage = buildBridgeStartWithMode(config.workModeId || "regular", startPrompt, sessionId, config);
+          startMessage.automatic = Boolean(config.skipPermissions);
+          startMessage.claudePath = resolvedClaude;
+          startMessage.workingDirectory = config.workingDirectory || home;
+          stream.write(JSON.stringify(startMessage) + "\n");
           const followUps = bufferedStreamInputs.splice(0);
           for (const followUp of followUps) {
             writeBridgeFollowUp(followUp.text).then(followUp.resolve);
@@ -878,16 +909,26 @@ function runClaude(config, message, sessionId, attachments = [], callbacks = {})
             if (bridgeCloseTimer) clearTimeout(bridgeCloseTimer);
             rejectPendingFollowUps();
             handleEvents(parser.finish());
+            const stderrText = cleanError(stderr);
             callbacks.onLog?.("claude_command_close", {
               exitCode: code,
               cancelled,
               receivedTextLength: responseText.length,
               sessionId: nextSessionId || sessionId || "",
-              stderr: cleanError(stderr)
+              stderr: stderrText
             });
             if (cancelled) return reject(cancellationError());
             if (code === undefined || code === null) return reject(asConnectionFailure(new Error("SSH 数据流意外中断。")));
-            if (code !== 0) return reject(new Error(friendlyClaudeLaunchError(cleanError(stderr) || `Claude 已退出（代码 ${code}）。`, { host: config.host })));
+            if (code !== 0) {
+              // v3.49.4 群聊桥修复③：退场分类收口（见 classifyClaudeExitFailure）
+              const outcome = classifyClaudeExitFailure(stderrText);
+              if (outcome === "productive") {
+                callbacks.onLog?.("claude_exit_noisy_but_productive", { exitCode: code, stderrPreview: stderrText.slice(0, 300), receivedTextLength: responseText.length, toolCount: tools.size });
+                return resolve();
+              }
+              if (outcome === "model-adapter-noise") return reject(new Error(MODEL_ADAPTER_NOISE_HINT));
+              return reject(new Error(friendlyClaudeLaunchError(stderrText || `Claude 已退出（代码 ${code}）。`, { host: config.host })));
+            }
             resolve();
           });
         });

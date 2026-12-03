@@ -1695,7 +1695,13 @@ app.whenReady().then(async () => {
         if (!draftTimer) draftTimer = setTimeout(persistDraft, 1000);
       },
       // v3.24.0 思考过程：SSH/local 流式外发 + 累积（协议层 thinkingFromEvent 透传）
+      // v3.49.4 群聊桥修复④：补思考流日志（首次 delta 才记，避免每 token 刷日志）。
+      // onDelta/onToolEvent 都有 work_status_signal 日志而 onThinking 没有——
+      // 2026-12-03 排障「思考过程不显示」时完全无从回溯事件是否到达，此为最大盲区。
       onThinking: (text) => {
+        if (!streamedTurnThinking && text) {
+          writeLog("work_status_signal", statusSignalEntry({ requestId: id, direction: "executor-emitted", signal: "runner-event", disposition: "emitted", eventType: "thinking", textLength: String(text || "").length }));
+        }
         streamedTurnThinking += String(text || "");
         sendWorkStatusSignal(event.sender, "chat:event", { id, type: "thinking", text: String(text || "") });
       },
