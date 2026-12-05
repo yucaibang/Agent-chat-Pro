@@ -742,6 +742,35 @@ async function toolWebFetch(args) {
 
 /** 无 key 搜索源注册表（按序尝试；国内可达性=实现轮实测点，源失败自动换下一个） */
 const SEARCH_SOURCES = [
+  // v3.50.0 bing 默认源（99 NAS 实测：DuckDuckGo 国内不可达实锤=8s 超时恒走降级；cn.bing.com 0.2s 可达，
+  // search 页实抓 10 个 b_algo 块 h2/a/摘要三件全命中）——duckduckgo 保留为备选源（海外环境可用）
+  {
+    id: "bing-html",
+    label: "Bing",
+    buildRequest: (query) => ({
+      url: "https://cn.bing.com/search?q=" + encodeURIComponent(query) + "&count=20",
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36", "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8" }
+    }),
+    // 结果形态：<li class="b_algo" …><h2 …><a href="真实URL">标题</a></h2> … <p>摘要</p></li>
+    parse: (html) => {
+      const results = [];
+      const blocks = html.split('<li class="b_algo"').slice(1);
+      for (const block of blocks) {
+        const h2 = /<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/.exec(block);
+        if (!h2) continue;
+        const title = decodeEntities(h2[2].replace(/<[^>]+>/g, "")).trim();
+        if (!title) continue;
+        const para = /<p[^>]*>([\s\S]*?)<\/p>/.exec(block);
+        results.push({
+          url: h2[1],
+          title,
+          snippet: para ? decodeEntities(para[1].replace(/<[^>]+>/g, "")).trim().slice(0, 300) : undefined
+        });
+        if (results.length >= 15) break;
+      }
+      return results;
+    }
+  },
   {
     id: "duckduckgo-html",
     label: "DuckDuckGo",
@@ -778,6 +807,26 @@ const SEARCH_SOURCES = [
   }
 ];
 
+/** 搜索源抓取（v3.50.0 bing 源接入顺修：301/302/307/308 一次手动跟随——Node http.get 原生不跟随） */
+function fetchSearchSource(parsedUrl, headers, depth = 0) {
+  return new Promise((resolve, reject) => {
+    const req = (parsedUrl.protocol === "https:" ? https : http).get(parsedUrl, { headers, timeout: SEARCH_HTTP_TIMEOUT_MS }, (response) => {
+      if ([301, 302, 303, 307, 308].includes(response.statusCode) && response.headers.location && depth < 1) {
+        response.resume();
+        try { return resolve(fetchSearchSource(new URL(response.headers.location, parsedUrl), headers, depth + 1)); }
+        catch (error) { return reject(new Error(`重定向解析失败：${error.message}`)); }
+      }
+      if (response.statusCode !== 200) { response.resume(); return reject(new Error(`HTTP ${response.statusCode}`)); }
+      const chunks = [];
+      response.on("data", (chunk) => chunks.push(chunk));
+      response.on("end", () => resolve({ body: Buffer.concat(chunks) }));
+      response.on("error", reject);
+    });
+    req.on("timeout", () => { req.destroy(); reject(new Error("搜索源响应超时")); });
+    req.on("error", reject);
+  });
+}
+
 async function toolWebSearch(args) {
   const query = String(args.query || "").trim();
   if (!query) throw new Error("web_search 缺少 query 参数。");
@@ -786,20 +835,7 @@ async function toolWebSearch(args) {
   for (const source of SEARCH_SOURCES) {
     try {
       const request = source.buildRequest(query);
-      const { body } = await (function fetchWithHeaders() {
-        return new Promise((resolve, reject) => {
-          const parsed = new URL(request.url);
-          const req = (parsed.protocol === "https:" ? https : http).get(parsed, { headers: request.headers, timeout: SEARCH_HTTP_TIMEOUT_MS }, (response) => {
-            if (response.statusCode !== 200) { response.resume(); return reject(new Error(`HTTP ${response.statusCode}`)); }
-            const chunks = [];
-            response.on("data", (chunk) => chunks.push(chunk));
-            response.on("end", () => resolve({ body: Buffer.concat(chunks) }));
-            response.on("error", reject);
-          });
-          req.on("timeout", () => { req.destroy(); reject(new Error("搜索源响应超时")); });
-          req.on("error", reject);
-        });
-      })();
+      const { body } = await fetchSearchSource(new URL(request.url), request.headers);
       const parsed = source.parse(body.toString("utf8")).filter((item) => item.url && item.title).slice(0, maxResults);
       if (!parsed.length) throw new Error("源返回了零结果");
       return parsed.map((item, index) => `${index + 1}. ${item.title}\n   ${item.url}${item.snippet ? `\n   ${item.snippet}` : ""}`).join("\n");

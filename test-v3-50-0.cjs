@@ -79,6 +79,25 @@ check("SAVE_SKILL_HINT 约定在场且含三型与抑制语", () => {
   if (!hint.includes("至多建议一次")) throw new Error("缺抑制策略");
 });
 
+check("SEARCH_SOURCES 首源 bing-html（99 实测国内可达）+duckduckgo 备选+真样 parse", () => {
+  const sources = cloudTools.SEARCH_SOURCES;
+  if (sources[0].id !== "bing-html") throw new Error(`首源应为 bing-html（国内可达默认），实际 ${sources[0].id}`);
+  if (sources[1].id !== "duckduckgo-html") throw new Error("duckduckgo 应保留为备选第二源");
+  const sample = '<li class="b_algo" data-id><h2><a href="https://example.com/a">飞牛 fnOS</a></h2><p>第一个摘要</p></li>'
+    + '<li class="b_algo"><h2><a href="https://example.com/b">第二条</a></h2><p>第二个摘要</p></li>';
+  const parsed = sources[0].parse(sample).filter((item) => item.url && item.title);
+  if (parsed.length !== 2 || parsed[0].title !== "飞牛 fnOS" || parsed[0].url !== "https://example.com/a") throw new Error("bing parse 断言失败");
+  if (parsed[0].snippet !== "第一个摘要") throw new Error("bing 摘要缺失");
+});
+
+check("fetchSearchSource 重定向跟随在库（Node 原生不跟随的手动防线）", () => {
+  const src = require("fs").readFileSync("./src/main/cloud-tools.cjs", "utf8");
+  if (!src.includes("function fetchSearchSource")) throw new Error("fetchSearchSource 抽函数缺");
+  for (const code of [301, 302, 303, 307, 308]) {
+    if (!src.includes(`${code},`) && !src.includes(`${code}]`)) throw new Error(`缺重定向状态码 ${code}（fetchSearchSource 数组内）`);
+  }
+});
+
 check("globToRegExp：*.js / **/*.md / ? 单字符", () => {
   assert(cloudTools.globToRegExp("*.js").test("a.js"));
   assert(!cloudTools.globToRegExp("*.js").test("dir/x/a.js"));
