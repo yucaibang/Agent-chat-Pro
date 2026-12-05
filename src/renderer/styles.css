@@ -1558,3 +1558,14 @@ dialog[open]::backdrop { animation: acp-fade-in calc(var(--dur-panel) - 45ms) li
 .onboarding-question { margin: 10px 0 12px; font-weight: 600; color: var(--text-primary); }
 .onboarding-choices { flex-direction: column; align-items: stretch; }
 .onboarding-detail { margin: 4px 0 10px; color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
+
+/* ══════════════════ v3.50.0 技能库面板（口令/技能/判断词汇/定时任务四段） ══════════════════ */
+.skill-section-title { margin: 10px 0 6px; font-size: 12px; font-weight: 600; color: var(--text-secondary); letter-spacing: 0.02em; }
+.skill-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 8px; }
+.skill-row:hover { background: var(--surface-hover, rgba(255,255,255,0.06)); }
+.skill-row-name { flex: 1; min-width: 0; font-size: 13px; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skill-row-preview { font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
+.skill-row-button { flex-shrink: 0; border: none; border-radius: 6px; padding: 3px 10px; font-size: 12px; cursor: pointer; background: var(--accent, #4a8cff); color: #fff; }
+.skill-row-button.ghost { background: transparent; color: var(--text-secondary); border: 1px solid var(--border, rgba(255,255,255,0.14)); }
+.skill-empty { margin: 4px 0 8px; font-size: 12px; color: var(--text-secondary); }
+.skill-conv-card .ask-label { color: var(--accent, #4a8cff); }

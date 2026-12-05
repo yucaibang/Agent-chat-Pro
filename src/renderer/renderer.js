@@ -938,7 +938,10 @@ async function renderAssistant(item, text, renderOptions = {}) {
   // 历史重放 static 定格禁点，本轮流式可点点选=发新消息）
   const asks = extractAskBlocks(plan.rest);
   asks.blocks.forEach((block) => renderAskBlockCard(item, block, Boolean(renderOptions.static)));
-  content.innerHTML = await window.agentChatPro.renderMarkdown(asks.rest);
+  // v3.50.0：```save_skill 约定块抽离渲染沉淀卡（同 ask 约定块路；确认后 IPC 落技能库）
+  const skillBlocks = extractSkillBlocks(asks.rest);
+  skillBlocks.blocks.forEach((block) => renderSkillBlockCard(item, block, Boolean(renderOptions.static)));
+  content.innerHTML = await window.agentChatPro.renderMarkdown(skillBlocks.rest);
   content.classList.add("rendered");
   bindExternalLinks(content, (error) => alert(error.message));
   content.querySelectorAll("pre").forEach((pre) => {
@@ -1906,6 +1909,95 @@ function renderAskBlockCard(item, block, disabled) {
     }
   );
   card.classList.add("ask-conv-card");
+  item.append(card);
+  if (isNearBottom()) elements.messages.scrollTop = elements.messages.scrollHeight;
+}
+
+/* ── v3.50.0 技能自生长：```save_skill 约定块抽离 + 沉淀确认卡 ─────────────────
+ * 与 ask_user 约定块同款路子（零协议改动）：AI 按主进程 SAVE_SKILL_HINT 输出块 →
+ * 本处抽离渲染确认卡 → 用户点「保存到技能库」→ IPC skills:save → 三层落库。
+ * 容错：块体首选 JSON（{kind,name,content}），失败退 key: value 行式。 */
+
+const SKILL_KIND_META = {
+  skill: { label: "技能", icon: "🧩" },
+  shortcut: { label: "口令", icon: "⚡" },
+  preference: { label: "判断词汇", icon: "📌" }
+};
+
+function extractSkillBlocks(text) {
+  const value = typeof text === "string" ? text : "";
+  const blocks = [];
+  const rest = value.replace(/```[ \t]*save_skill[ \t]*\r?\n([\s\S]*?)```/g, (_match, body) => {
+    const bodyText = String(body).trim();
+    let payload = null;
+    const jsonMatch = /\{[\s\S]*\}/.exec(bodyText);
+    if (jsonMatch) { try { payload = JSON.parse(jsonMatch[0]); } catch { payload = null; } }
+    if (!payload || typeof payload !== "object") {
+      const lines = bodyText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      const kindLine = (lines.find((line) => /^kind\s*[:：]/i.test(line)) || "").replace(/^kind\s*[:：]\s*/i, "");
+      const nameLine = (lines.find((line) => /^name\s*[:：]/i.test(line)) || "").replace(/^name\s*[:：]\s*/i, "");
+      const contentLines = lines.filter((line) => !/^kind\s*[:：]/i.test(line) && !/^name\s*[:：]/i.test(line));
+      payload = {
+        kind: kindLine,
+        name: nameLine,
+        content: ((lines.find((line) => /^content\s*[:：]/i.test(line)) || "").replace(/^content\s*[:：]\s*/i, "")) || contentLines.join("\n")
+      };
+    }
+    const kind = String(payload?.kind || "").trim().toLowerCase();
+    const name = String(payload?.name || "").trim().slice(0, 40);
+    const content = String(payload?.content || "").trim().slice(0, 8000);
+    if (SKILL_KIND_META[kind] && name && content) blocks.push({ kind, name, content });
+    return "";
+  });
+  return { blocks, rest: rest.trim() };
+}
+
+/** 沉淀确认卡：借 ask-card 骨架（label=类型徽标+说明；确认按钮 IPC 落库；历史消息定格禁点） */
+function renderSkillBlockCard(item, block, disabled) {
+  if (!item || item.querySelector(".skill-conv-card")) return;
+  const meta = SKILL_KIND_META[block.kind] || SKILL_KIND_META.skill;
+  const card = document.createElement("div");
+  card.className = "ask-card skill-conv-card";
+  const label = document.createElement("div");
+  label.className = "ask-label";
+  label.textContent = `${meta.icon} AI 建议沉淀为「${meta.label}」（确认后存入技能库）`;
+  const nameEl = document.createElement("div");
+  nameEl.className = "ask-question";
+  nameEl.textContent = block.name;
+  const preview = document.createElement("div");
+  preview.className = "ask-picked-note";
+  preview.textContent = block.content.length > 260 ? `${block.content.slice(0, 260)}…` : block.content;
+  const row = document.createElement("div");
+  row.className = "ask-options";
+  const save = document.createElement("button");
+  save.type = "button"; save.className = "ask-option"; save.textContent = "保存到技能库"; save.disabled = Boolean(disabled);
+  const skip = document.createElement("button");
+  skip.type = "button"; skip.className = "ask-option dim"; skip.textContent = "这轮不用了"; skip.disabled = Boolean(disabled);
+  save.addEventListener("click", async () => {
+    if (card.classList.contains("answered")) return;
+    save.disabled = true;
+    try {
+      const result = await window.agentChatPro.saveSkillEntry({ kind: block.kind, name: block.name, content: block.content });
+      card.classList.add("answered");
+      save.classList.add("picked");
+      skip.disabled = true;
+      const counts = (result && result.counts) || {};
+      const note = document.createElement("div");
+      note.className = "ask-picked-note";
+      note.textContent = `已保存${meta.label}「${block.name}」（技能库：技能 ${counts.skill || 0} · 口令 ${counts.shortcut || 0} · 判断词汇 ${counts.preference || 0}）`;
+      card.append(note);
+    } catch (error) {
+      save.disabled = false;
+      setConnection(`保存失败：${error.message}`, "connected");
+    }
+  });
+  skip.addEventListener("click", () => {
+    card.classList.add("answered");
+    save.disabled = true;
+    skip.disabled = true;
+  });
+  row.append(save, skip);
+  card.append(label, nameEl, preview, row);
   item.append(card);
   if (isNearBottom()) elements.messages.scrollTop = elements.messages.scrollHeight;
 }
@@ -5751,6 +5843,182 @@ document.addEventListener("pointerdown", (event) => {
 document.addEventListener("click", (event) => {
   if (composerModePopupOpen && !modePopupPress.inside && !event.target.closest(".composer-mode-selector")) closeComposerModePopup();
 });
+
+/* ── v3.50.0 技能库面板（口令一键填入 / 技能·判断词汇·定时任务管理）────────────
+ * 入口=composer 🧩 按钮；数据=skills:list + schedules:list；
+ * 口令是用户输入侧模板（点选填入输入框），技能/判断词汇是 AI 侧注入面（此处只读+删除），
+ * 定时任务可启停/删除（创建走 AI 的 schedule_task 工具）。 */
+
+let skillPopupOpen = false;
+const skillPopupPress = { inside: false };
+const SKILL_TASK_META = { every: "每隔 N 分钟", daily: "每天固定时刻" };
+
+function describeScheduleTask(task) {
+  const mode = task.mode === "every" ? `每隔 ${task.intervalMinutes} 分钟` : `每天 ${task.dailyTime}`;
+  const next = task.nextRunAt ? new Date(task.nextRunAt).toLocaleString("zh-CN", { hour12: false }) : "已停用";
+  return `${mode} · 下次 ${next}`;
+}
+
+async function renderSkillPanel() {
+  const panel = document.querySelector("#skill-panel");
+  if (!panel) return;
+  panel.innerHTML = "";
+  let library = { skill: [], shortcut: [], preference: [] };
+  let schedules = [];
+  try { library = (await window.agentChatPro.listSkills()) || library; }
+  catch (error) { panel.textContent = `技能库读取失败：${error.message}`; return; }
+  try { schedules = (await window.agentChatPro.listSchedules()) || []; }
+  catch { schedules = []; }
+  const section = (title) => {
+    const heading = document.createElement("div");
+    heading.className = "skill-section-title";
+    heading.textContent = title;
+    panel.append(heading);
+  };
+  const row = (nameText, previewText, buttons) => {
+    const line = document.createElement("div");
+    line.className = "skill-row";
+    const name = document.createElement("span");
+    name.className = "skill-row-name";
+    name.textContent = nameText;
+    const preview = document.createElement("span");
+    preview.className = "skill-row-preview";
+    preview.textContent = previewText || "";
+    line.append(name, preview);
+    for (const { text, ghost, onClick } of buttons) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "skill-row-button" + (ghost ? " ghost" : "");
+      button.textContent = text;
+      button.addEventListener("click", onClick);
+      line.append(button);
+    }
+    panel.append(line);
+  };
+  const empty = () => {
+    const blank = document.createElement("div");
+    blank.className = "skill-empty";
+    blank.textContent = "（暂无）";
+    panel.append(blank);
+  };
+  // 口令段：点选填入输入框（输入模板，用户侧）
+  section("⚡ 口令（点选填入输入框）");
+  if (!library.shortcut.length) empty();
+  for (const entry of library.shortcut) {
+    row(entry.name, String(entry.content || "").split("\n")[0].slice(0, 40), [
+      { text: "填入", onClick: () => {
+          const existing = elements.prompt.value.endsWith("\n") || !elements.prompt.value ? elements.prompt.value : `${elements.prompt.value}\n`;
+          elements.prompt.value = `${existing}${entry.content}`;
+          adjustTextarea();
+          onPromptInputChanged();
+          closeSkillPopup();
+          elements.prompt.focus();
+        } },
+      { text: "删", ghost: true, onClick: async () => {
+          try { await window.agentChatPro.deleteSkill(entry.id); await renderSkillPanel(); } catch (error) { setConnection(`删除失败：${error.message}`, "connected"); }
+        } }
+    ]);
+  }
+  // 技能段（AI 侧注入面）
+  section("🧩 技能（新对话自动注入索引）");
+  if (!library.skill.length) empty();
+  for (const entry of library.skill) {
+    row(entry.name, String(entry.content || "").split("\n")[0].slice(0, 40), [
+      { text: "删", ghost: true, onClick: async () => {
+          try { await window.agentChatPro.deleteSkill(entry.id); await renderSkillPanel(); } catch (error) { setConnection(`删除失败：${error.message}`, "connected"); }
+        } }
+    ]);
+  }
+  // 判断词汇段（自动拼 system prompt）
+  section("📌 判断词汇（长期约定自动注入）");
+  if (!library.preference.length) empty();
+  for (const entry of library.preference) {
+    row(entry.name, String(entry.content || "").slice(0, 40), [
+      { text: "删", ghost: true, onClick: async () => {
+          try { await window.agentChatPro.deleteSkill(entry.id); await renderSkillPanel(); } catch (error) { setConnection(`删除失败：${error.message}`, "connected"); }
+        } }
+    ]);
+  }
+  // 定时任务段（启停/删除；创建走 AI 的 schedule_task）
+  section("⏰ 定时任务（AI 建的到点自动跑）");
+  if (!schedules.length) empty();
+  for (const task of schedules) {
+    row(task.name, describeScheduleTask(task), [
+      { text: task.enabled === false ? "启用" : "停用", ghost: true, onClick: async () => {
+          try { await window.agentChatPro.scheduleAction({ action: "toggle", task_name: task.id || task.name }); await renderSkillPanel(); } catch (error) { setConnection(`操作失败：${error.message}`, "connected"); }
+        } },
+      { text: "删", ghost: true, onClick: async () => {
+          try { await window.agentChatPro.scheduleAction({ action: "delete", task_name: task.id || task.name }); await renderSkillPanel(); } catch (error) { setConnection(`删除失败：${error.message}`, "connected"); }
+        } }
+    ]);
+  }
+}
+
+function closeSkillPopup() {
+  skillPopupOpen = false;
+  const popup = document.querySelector("#skill-popup");
+  if (popup) popup.hidden = true;
+}
+
+if (document.querySelector("#skill-trigger")) {
+  document.querySelector("#skill-trigger").addEventListener("click", async (event) => {
+    event.stopPropagation();
+    skillPopupOpen = !skillPopupOpen;
+    if (skillPopupOpen) {
+      if (composerModePopupOpen) { composerModePopupOpen = false; if (elements.composerModePopup) elements.composerModePopup.hidden = true; } // 两面板互斥
+      await renderSkillPanel();
+    }
+    const popup = document.querySelector("#skill-popup");
+    if (popup) popup.hidden = !skillPopupOpen;
+  });
+  // 点外关闭（判定起点在 #skill-selector 内则不算点外——与模式弹层 pointerdown 同款修复）
+  document.addEventListener("pointerdown", (event) => {
+    skillPopupPress.inside = Boolean(event.target?.closest?.("#skill-selector"));
+  });
+  document.addEventListener("click", (event) => {
+    if (skillPopupOpen && !skillPopupPress.inside && !event.target.closest("#skill-selector")) closeSkillPopup();
+  });
+}
+
+// ── v3.50.0 定时任务到点：自动把任务 prompt 发到绑定会话（AI 继续执行）──────────
+// 防打扰护栏：任务进行中由 sendMessage 的 activeId 闸兜底提示；用户正在起草时只填入输入框不发送
+if (window.agentChatPro.onTaskSchedulerFired) {
+  window.agentChatPro.onTaskSchedulerFired(async (data) => {
+    const prompt = String((data && data.prompt) || "").trim();
+    const taskName = String((data && data.name) || "定时任务");
+    const targetId = String((data && data.conversationId) || "");
+    if (!prompt) return;
+    if (elements.prompt.value.trim()) {
+      elements.prompt.value = `${elements.prompt.value}\n${prompt}`;
+      adjustTextarea();
+      onPromptInputChanged();
+      setConnection(`定时任务「${taskName}」到点：内容已放入输入框，确认后发送`, "connected");
+      return;
+    }
+    if (targetId && targetId !== conversationId) {
+      try { await loadConversation(targetId); }
+      catch { setConnection(`定时任务「${taskName}」的绑定会话已删除，指令已放入输入框`, "connected"); elements.prompt.value = prompt; adjustTextarea(); onPromptInputChanged(); return; }
+    }
+    try { await sendMessage(`（定时任务「${taskName}」自动执行）\n${prompt}`); }
+    catch (error) { setConnection(`定时任务「${taskName}」自动执行失败：${error.message}`, "connected"); }
+  });
+}
+
+// ── v3.50.0 定时任务通知点击回跳：切会话+自动发送（自动发送被输入框草稿挡住时只提示） ──
+if (window.agentChatPro.onTaskSchedulerActivated) {
+  window.agentChatPro.onTaskSchedulerActivated(async (data) => {
+    const targetId = String((data && data.conversationId) || "");
+    const prompt = String((data && data.prompt) || "").trim();
+    const taskName = String((data && data.name) || "定时任务");
+    if (targetId && targetId !== conversationId) {
+      try { await loadConversation(targetId); } catch { /* 回跳失败不炸 */ }
+    }
+    if (prompt) {
+      try { await sendMessage(`（定时任务「${taskName}」自动执行）\n${prompt}`); }
+      catch (error) { setConnection(`定时任务「${taskName}」执行失败：${error.message}`, "connected"); }
+    }
+  });
+}
 elements.filePicker.addEventListener("change", () => { addFiles(elements.filePicker.files); elements.filePicker.value = ""; });
 elements.composer.addEventListener("dragover", (event) => event.preventDefault());
 elements.composer.addEventListener("drop", (event) => { event.preventDefault(); addFiles(event.dataTransfer.files); });

@@ -522,6 +522,8 @@ function getSettings() {
     // 云办公二期 v3.22.0：NAS Docker 沙箱（容器名固定 sandbox；默认断网、临时联网可切换）
     cloudSandboxEnabled: Boolean(raw.cloudSandboxEnabled),
     cloudSandboxNetworkEnabled: Boolean(raw.cloudSandboxNetworkEnabled),
+    // v3.50.0 http_request 内网放行开关（NAS/自托管场景默认放行；安全洁癖可关）
+    cloudHttpAllowPrivate: raw.cloudHttpAllowPrivate !== false,
     // Agent HTTP 桥（阉割版 Bridge Edition 专用；主版字段在场但功能门控关闭；Token 不出此接口）
     agentBridgePort: normalizeAgentBridgePort(raw.agentBridgePort),
     agentBridgeGate: raw.agentBridgeGate === undefined ? true : Boolean(raw.agentBridgeGate),
@@ -639,6 +641,8 @@ function getCloudAiConfig() {
     // 云办公二期 v3.22.0：NAS Docker 沙箱执行（文件/命令工具一律经 SSH→容器内执行）
     sandboxEnabled: Boolean(raw.cloudSandboxEnabled),
     sandboxNetworkEnabled: Boolean(raw.cloudSandboxNetworkEnabled),
+    // v3.50.0 http_request 内网放行（默认 true；http_request 调用方经 context.allowPrivateNetwork 消费）
+    httpAllowPrivate: raw.cloudHttpAllowPrivate !== false,
     maxTokens: raw.cloudAiMaxTokens || 4096,
     // v3.19.0 F3：高级设置（云端超时/重试/轮次）与 SSH 适配器选择随行
     advancedEffective: advancedEffective(sanitizeAdvanced(undefined, raw.advanced)),
@@ -718,6 +722,8 @@ function saveSettings(input) {
     // 云办公二期 v3.22.0：NAS Docker 沙箱（容器名固定 sandbox）
     cloudSandboxEnabled: Boolean(input.cloudSandboxEnabled),
     cloudSandboxNetworkEnabled: Boolean(input.cloudSandboxNetworkEnabled),
+    // v3.50.0 http_request 内网放行开关（input 缺省视为 true——旧客户端保存不重置新开关）
+    cloudHttpAllowPrivate: input.cloudHttpAllowPrivate !== false,
     cloudAiMaxTokens: input.cloudAiMaxTokens || previous.cloudAiMaxTokens || 4096,
     cloudAiApiKeyEncrypted: previous.cloudAiApiKeyEncrypted || "",
     cloudAiApiKey: "",

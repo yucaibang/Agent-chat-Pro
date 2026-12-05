@@ -132,7 +132,9 @@ function check(name, condition) {
   const pipeline = read("scripts/build-pipeline.cjs");
   check("cache-cleaner.cjs 纳入中等混淆", /"main\/cache-cleaner\.cjs"/.test(obfuscate));
   check("v3.9.0 遗漏补齐：status 两模块纳入混淆", /"main\/modules\/status\/status-audit-journal\.cjs"/.test(obfuscate) && /"main\/modules\/status\/status-lifecycle\.cjs"/.test(obfuscate));
-  check("cache-cleaner.cjs 纳入 V8 字节码编译", /"src\/main\/cache-cleaner\.cjs"/.test(pipeline));
+  // v3.50.0：BYTECODE_FILES 改动态派生（=混淆清单全量-豁免），显式行不再存在——
+  // 守门改为「派生特征在 pipeline + cache-cleaner 在混淆清单（medium 全量自动进字节码）」
+  check("cache-cleaner.cjs 纳入 V8 字节码编译（v3.50.0 动态派生=混淆清单全量）", /OBFUSCATE_FILES\.medium/.test(pipeline) && /"main\/cache-cleaner\.cjs"/.test(obfuscate));
   check("版本号 ≥ 3.10.0（语义比较）", (() => {
     const m = read("package.json").match(/"version": "(\d+)\.(\d+)\.(\d+)"/);
     if (!m) return false;

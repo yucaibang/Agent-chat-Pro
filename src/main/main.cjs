@@ -23,6 +23,9 @@ const { runCustomCli, verifyCustomCliConnection } = require("./custom-cli.cjs");
 const { appendPlanConvention } = require("./plan-convention.cjs"); // v3.20.0 F5：云端路 ```plan 约定注入
 // v3.41.0 任务完成系统推送通知：决策矩阵与通知文案纯函数（弹与不弹在主进程统一判定）
 const { decideTaskNotification, notificationTitleBody, sanitizeTaskNotifyPayload } = require("./task-notify.cjs");
+// v3.50.0 内置工具集四件套+技能自生长：SAVE_SKILL_HINT（沉淀约定）随 84 行 require 一并取出
+const { startScheduler } = require("./task-scheduler.cjs");
+const skillsLibrary = require("./skills-library.cjs");
 const { contextTokensFromUsage } = require("./protocol.cjs");
 const { scanSystemCaches, cleanSystemCaches } = require("./cache-cleaner.cjs");
 // v3.45.3 百宝箱·内存优化（主进程 V8 GC + 堆快照 + 内存体检聚合；gc 取得经 resolveGc——v3.45.4）
@@ -81,7 +84,7 @@ const { transcribeAudio, asrInfoFor } = require("./voice-transcribe.cjs");
 const { executeToolCall, toolDefinitions, MAX_TOOL_ROUNDS } = require("./cloud-tools.cjs");
 // v3.24.0 模型思考调节：挡位表 + 请求体注入（四字段族）；ask_user 提问约定拼进云端 system prompt
 const { resolveThinkingProfile, normalizeThinkingChoices } = require("./thinking-levels.cjs");
-const { ASK_USER_HINT, createAskUserRegistry, ASK_USER_TIMEOUT, ASK_USER_STOPPED } = require("./cloud-tools.cjs");
+const { ASK_USER_HINT, SAVE_SKILL_HINT, createAskUserRegistry, ASK_USER_TIMEOUT, ASK_USER_STOPPED } = require("./cloud-tools.cjs");
 // v3.24.0 ask_user 应答注册表（模块级单例；stop 请求 cancelAll 打断悬等）
 const askUserRegistry = createAskUserRegistry();
 const { collapseRepetition } = require("./repetition-guard.cjs"); // v3.15.5 修复1：复读检测折叠
@@ -213,6 +216,64 @@ function applicationIconPath() {
   return app.isPackaged
     ? path.join(process.resourcesPath, "app-icon.ico")
     : path.join(__dirname, "../../build/icon.ico");
+}
+
+// ── v3.50.0 定时任务调度器 + 技能库（数据目录跟随 settings.dataDirectory，与设置文件同位）──
+let taskScheduler = null;
+
+function schedulerSkillsDataDir() {
+  try {
+    const directory = String(getSettings().dataDirectory || "").trim();
+    if (directory) return directory;
+  } catch { /* 设置未就绪时退默认 */ }
+  return app.getPath("userData");
+}
+
+/** 技能库三型计数（保存回执用——「已存，当前技能 X 条」） */
+function skillCounts(library) {
+  return { skill: (library.skill || []).length, shortcut: (library.shortcut || []).length, preference: (library.preference || []).length };
+}
+
+/** schedule_task 工具执行入口（main.cjs 注入两链的 schedulerExecutor.run）：
+ *  create 自动绑定 conversationId（单聊=当前会话；群聊链走 groupSchedulerToolRun 只开放管理）*/
+function schedulerToolRun(toolArgs, conversationId) {
+  if (!taskScheduler) throw new Error("定时任务能力未就绪（调度器未初始化）。");
+  const action = String(toolArgs?.action || "").trim().toLowerCase() || "create";
+  if (action === "create") {
+    if (!conversationId) throw new Error("群聊内创建定时任务需绑定会话，请在单聊会话中使用（群内可用 list/delete/toggle 管理）。");
+    return taskScheduler.create({ ...toolArgs, conversationId });
+  }
+  return taskScheduler.manage(toolArgs);
+}
+
+function startTaskScheduler() {
+  taskScheduler = startScheduler({
+    userDataDir: schedulerSkillsDataDir(),
+    log: writeLog,
+    fire: (task) => {
+      try {
+        const conversation = (() => { try { return getConversation(task.conversationId) || null; } catch { return null; } })();
+        const conversationName = String(conversation?.name || conversation?.title || "未命名对话");
+        if (Notification.isSupported && Notification.isSupported()) {
+          const notification = new Notification({
+            title: `⏰ 定时任务：${task.name}`,
+            body: `${conversationName}｜${String(task.prompt || "").slice(0, 120)}`
+          });
+          notification.on("click", () => {
+            const window = BrowserWindow.getAllWindows().find((item) => !item.isDestroyed());
+            if (window) { window.show(); window.focus(); window.webContents.send("task-scheduler:activated", { conversationId: task.conversationId, prompt: task.prompt, name: task.name }); }
+          });
+          notification.show();
+        }
+        const window = BrowserWindow.getAllWindows().find((item) => !item.isDestroyed());
+        window?.webContents.send("task-scheduler:fire", { id: task.id, name: task.name, prompt: task.prompt, conversationId: task.conversationId, conversationName });
+        writeLog("task_scheduler_fired_notify", { id: task.id, name: task.name, conversationId: task.conversationId });
+      } catch (error) {
+        writeLog("task_scheduler_fire_failed", { id: task.id, error: String(error && error.message || error) });
+      }
+    }
+  });
+  taskScheduler.start();
 }
 
 function cleanupOpenFileCache() {
@@ -415,6 +476,13 @@ app.whenReady().then(async () => {
     writeLog("conversation_archives_ready", { conversations: archived, directory: archiveDirectory() });
   } catch (error) {
     writeLog("conversation_archives_failed", { error });
+  }
+  // v3.50.0 定时任务调度器：app ready 后启动（错过不补语义——关闭期间到达点不触发）
+  try {
+    startTaskScheduler();
+    writeLog("task_scheduler_started", { intervalMs: 30000, dir: schedulerSkillsDataDir() });
+  } catch (error) {
+    writeLog("task_scheduler_start_failed", { error: String(error && error.message || error) });
   }
   ipcMain.handle("settings:load", () => ({ ...getSettings(), conversationRecoveryNotice: getConversationRecoveryNotice() }));
   // v3.21.0 云端「拉取模型列表」：密钥用渲染层现值，留空时兜底已保存密钥（custom 用现填 baseUrl）
@@ -1327,7 +1395,8 @@ app.whenReady().then(async () => {
       const modeConfig = input.workModeId ? await (async () => { try { return await getMode(input.workModeId); } catch { return null; } })() : null;
       // v3.20.0 F5：云端路 Agent plan——system prompt 幂等追加 ```plan 约定段（渲染层 extractPlanBlocks 解析）
       // v3.24.0：再拼 ask_user 选择题提问约定（工具开放后告知 AI 何时该提问）
-      const systemPrompt = appendPlanConvention(modeConfig?.systemPrompt || "") + ASK_USER_HINT;
+      // v3.50.0：再拼 save_skill 技能沉淀约定 + 技能库注入段（判断词汇全文+技能索引；口令不进 prompt）
+      const systemPrompt = appendPlanConvention(modeConfig?.systemPrompt || "") + ASK_USER_HINT + SAVE_SKILL_HINT + skillsLibrary.buildSkillsPrompt(skillsLibrary.loadLibrary(getSkillsDataDir()));
       // v3.35.6 修复：删去旧 push——buildMessages 已含刚落库的用户消息，旧版再 push 一次=每轮双发
       // （P12 初版遗留：请求消息序列 user×2，白耗 token 且易致 AI 回答偏题；工具轮 tool 回填不受影响）
       const cloudMessages = buildMessages(conversation, systemPrompt);
@@ -1575,7 +1644,16 @@ app.whenReady().then(async () => {
               }
             } else {
             try {
-              output = await executeToolCall({ id: call.id, name: call.name, arguments: call.arguments }, { workdir: sandboxOn ? "/workspace" : cloudConfig.workingDirectory, allowCommand, onLog: writeLog, sandboxExecutor: sandboxOn ? sandboxExecutor : undefined });
+              // v3.50.0：context 扩注入——schedulerExecutor（schedule_task，create 自动绑当前会话）
+              // 与 allowPrivateNetwork（http_request 内网开关，settings.cloudHttpAllowPrivate 默认放行）
+              output = await executeToolCall({ id: call.id, name: call.name, arguments: call.arguments }, {
+                workdir: sandboxOn ? "/workspace" : cloudConfig.workingDirectory,
+                allowCommand,
+                onLog: writeLog,
+                sandboxExecutor: sandboxOn ? sandboxExecutor : undefined,
+                schedulerExecutor: { run: (toolArgs) => schedulerToolRun(toolArgs, input.conversationId) },
+                allowPrivateNetwork: cloudConfig.httpAllowPrivate !== false
+              });
               card.status = "completed";
               card.result = String(output).slice(0, 400);
               writeLog("cloud_tool_success", { requestId: id, tool: call.name, outputLength: String(output).length });
@@ -2084,7 +2162,11 @@ app.whenReady().then(async () => {
         sandbox: sandboxEnabled,
         allowCommand,
         workdir: sandboxEnabled ? "/workspace" : workdir,
-        environmentText: sandboxEnabled ? cloudSandboxEnvironmentNote() : cloudEnvironmentNote()
+        environmentText: sandboxEnabled ? cloudSandboxEnvironmentNote() : cloudEnvironmentNote(),
+        // v3.50.0：群聊链工具 context 扩注入——schedule_task 只开放管理（群轮无会话绑定锚点，
+        // create 交给单聊；list/delete/toggle 可用）；内网开关跟单聊同源
+        schedulerExecutor: { run: (toolArgs) => schedulerToolRun(toolArgs, "") },
+        allowPrivateNetwork: getCloudAiConfig().httpAllowPrivate !== false
       };
     },
     // v3.42.0 修复②：群轮共享沙箱执行器（懒建立 SSH 连接；形态复刻单聊 runCloudWithTools 的
@@ -2166,6 +2248,31 @@ app.whenReady().then(async () => {
     const stopped = stopGroupTurns(activeRequests, id, askUserRegistry);
     writeLog("group_stop_requested", { conversationId: id, stopped });
     return { stopped };
+  });
+  // ── v3.50.0 技能库（技能自生长三层落库：skill/shortcut/preference）+ 定时任务管理面 ──
+  ipcMain.handle("skills:save", (_event, input) => {
+    const dataDirectory = schedulerSkillsDataDir();
+    const library = skillsLibrary.loadLibrary(dataDirectory);
+    const entry = skillsLibrary.saveEntry(dataDirectory, library, input || {});
+    writeLog("skills_saved", { kind: entry.kind, name: entry.name });
+    return { ok: true, entry, counts: skillCounts(library) };
+  });
+  ipcMain.handle("skills:list", () => skillsLibrary.loadLibrary(schedulerSkillsDataDir()));
+  ipcMain.handle("skills:delete", (_event, id) => {
+    const dataDirectory = schedulerSkillsDataDir();
+    const library = skillsLibrary.loadLibrary(dataDirectory);
+    const removed = skillsLibrary.deleteEntry(dataDirectory, library, id);
+    writeLog("skills_deleted", { id });
+    return { ok: true, removed, library };
+  });
+  ipcMain.handle("schedules:list", () => (taskScheduler ? taskScheduler.list() : []));
+  ipcMain.handle("schedules:action", (_event, input) => {
+    if (!taskScheduler) throw new Error("定时任务能力未就绪（调度器未初始化）。");
+    const args = input || {};
+    const action = String(args.action || "").trim().toLowerCase();
+    if (action === "create") return taskScheduler.create(args);
+    if (!["list", "delete", "toggle"].includes(action)) throw new Error(`未知 action：${action}（可用 create/list/delete/toggle）`);
+    return taskScheduler.manage(args);
   });
   // 池内云端成员（Sub-Agent 派生目标，脱敏形态）
   ipcMain.handle("chat:spawn-subagent", async (event, input) => {

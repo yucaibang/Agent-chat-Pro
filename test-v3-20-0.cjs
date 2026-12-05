@@ -110,7 +110,8 @@ async function main() {
     assert.ok(body.includes('renderPlanPanel(item, plan.last.map((line, i) => ({ index: i + 1, text: line, status: "" })), false)'), "约定路无状态语义");
     // v3.25.0 锚点对齐：renderAssistant 增加 ask_user 约定块处理，正文改为渲染 asks.rest
     // （语义等价——无 ask 块时 asks.rest === plan.rest）
-    assert.ok(body.includes("renderMarkdown(asks.rest)"), "正文应渲染剥离后的 rest（plan→asks 链）");
+    // v3.50.0 锚点再升级：ask 抽块后接技能自生长抽块（extractSkillBlocks），正文链 plan→asks→skill
+    assert.ok(body.includes("renderMarkdown(skillBlocks.rest)"), "正文应渲染剥离后的 rest（plan→asks→skill 链）");
     assert.ok(!body.includes("renderMarkdown(text)"), "不应再渲染原始全文（plan 块不重复显示）");
   });
 

@@ -28,6 +28,13 @@ const MAX_FILE_BYTES = 512 * 1024;
 const COMMAND_TIMEOUT_MS = 120 * 1000;
 const FETCH_TIMEOUT_MS = 30 * 1000;
 const MAX_FETCH_BYTES = 2 * 1024 * 1024;
+// ── v3.50.0 四件套常量 ──
+const SEARCH_TIMEOUT_MS = 60 * 1000;      // search_files 上限（大目录递归）
+const SEARCH_MAX_HITS = 100;              // 命中行封顶（防上下文爆炸）
+const SEARCH_MAX_CONTEXT = 4;             // 每条命中上下文行封顶
+const HTTP_TIMEOUT_MS = 15 * 1000;        // http_request 默认超时
+const MAX_HTTP_BYTES = 512 * 1024;        // http_request 响应体封顶
+const SEARCH_HTTP_TIMEOUT_MS = 20 * 1000; // web_search 单源超时
 
 // ── v3.22.0 沙箱常量（容器名固定，工作目录为容器内路径视角）──
 const SANDBOX_CONTAINER = "sandbox";
@@ -101,6 +108,11 @@ function createAskUserRegistry(timeoutMs = 480000) {
 
 /** v3.24.0 AI 选择题提问约定（拼进云端 system prompt：让 AI 知道何时用 ask_user） */
 const ASK_USER_HINT = "\n\n【向用户提问的约定】当任务需要用户在有限选项中做决策（选方案/确认操作/补关键信息）时，且仅当确实需要时，调用 ask_user 工具向用户提出单选问题：question 一句话说明要决策什么，options 提供 2~4 个互斥选项（每个是简短选项名，可带一句话说明用「——」衔接）。不要在正文里罗列选项替代提问；用户选择后你会收到工具结果，再继续任务。";
+
+/** v3.50.0 技能自生长约定（拼进云端 system prompt：教 AI 何时建议沉淀技能/口令/判断词汇）。
+ *  与 ask_user 同款约定块路：AI 输出 ```save_skill 块 → 渲染层沉淀卡 → 用户确认落库。
+ *  抑制策略靠本约文字面：同一段对话至多一次、错误收尾不提、仅高复用价值才提。 */
+const SAVE_SKILL_HINT = "\n\n【技能沉淀的约定（谨慎使用）】当你识别到本次对话中存在值得长期复用的东西时，可以在任务收尾输出一个 ```save_skill 语言标记的代码块建议用户沉淀（用户确认后才会保存，不会自动生效）。三种类型：kind=skill 记「怎么做某类事的方法/流程/经验」（content 写清楚步骤与要点）；kind=shortcut 记「用户可反复使用的指令模板」（content 写完整指令文本，用户以后从快捷面板一键填入）；kind=preference 记「用户希望你长期遵守的偏好/习惯约定」（content 写成短句，如「写脚本前先备份原文件」）。块格式：首行 JSON（{kind,name,content}），kind/name/content 三字段必填，name 简短（≤20 字），content 精炼（≤800 字）。使用约束：同一段对话至多建议一次；任务失败或不完整收尾不提；只在确实高复用价值时提，绝不滥用；闲聊不提。";
 
 /** 返回 OpenAI tools 格式定义；allowCommand=false 时不注册 run_command */
 function toolDefinitions(allowCommand) {
@@ -191,6 +203,81 @@ function toolDefinitions(allowCommand) {
             url: { type: "string", description: "完整的 http/https URL" }
           },
           required: ["url"]
+        }
+      }
+    },
+    {
+      // v3.50.0 内容搜索：read_file 只能读已知路径，本工具=在工作目录里按正则找文件内容（聪明度根基）
+      type: "function",
+      function: {
+        name: "search_files",
+        description: "在工作目录内按正则搜索文件内容（跨子目录递归，返回「文件:行号:行内容」命中清单）。不知道确切文件名/位置时先用它找到东西，再用 read_file 细读。",
+        parameters: {
+          type: "object",
+          properties: {
+            pattern: { type: "string", description: "正则表达式（如 config|settings 或 TODO.*修复）" },
+            path: { type: "string", description: "搜索起点文件夹（工作目录内相对路径，缺省为工作目录根）" },
+            glob: { type: "string", description: "文件名过滤通配（如 *.js、*.md；*=任意字符，? 单字符，** 跨层）" },
+            case_insensitive: { type: "boolean", description: "忽略大小写（默认 false）" },
+            max_results: { type: "integer", description: "命中行上限（默认 100，封顶 100）" }
+          },
+          required: ["pattern"]
+        }
+      }
+    },
+    {
+      // v3.50.0 网页搜索：不知道 URL 也能找资料（可插拔源，全源失败自动降级 web_fetch）
+      type: "function",
+      function: {
+        name: "web_search",
+        description: "搜索网页并返回「标题/URL/摘要」清单（不知道确切网址时用）。仅当 web_search 失败时改用 web_fetch 直抓已知 URL。不要用它查时效性事实后不再核对原文——关键结论应 web_fetch 二次确认。",
+        parameters: {
+          type: "object",
+          properties: {
+            query: { type: "string", description: "搜索关键词（可含引号短语）" },
+            max_results: { type: "integer", description: "结果条数上限（默认 8，封顶 15）" }
+          },
+          required: ["query"]
+        }
+      }
+    },
+    {
+      // v3.50.0 通用 REST：够得着家里世界（NAS/网盘/自建服务/IoT API）
+      type: "function",
+      function: {
+        name: "http_request",
+        description: "对任意 http/https 端点发起 REST 请求（家庭 NAS 服务/Docker 管理 API/自建服务的标准调用法）。返回状态码+响应头摘要+响应体（512KB 截断）。仅支持 http/https 协议。",
+        parameters: {
+          type: "object",
+          properties: {
+            url: { type: "string", description: "完整 URL（含 http:// 或 https://）" },
+            method: { type: "string", description: "GET/POST/PUT/DELETE/PATCH/HEAD（默认 GET）" },
+            headers: { type: "object", description: "请求头键值对（如 {\"Authorization\": \"Bearer xxx\"}）" },
+            body: { type: "string", description: "请求体文本（POST/PUT 时用；JSON 请求请把 Content-Type 写进 headers）" },
+            timeout_ms: { type: "integer", description: "超时毫秒数（默认 15000，上限 60000）" }
+          },
+          required: ["url"]
+        }
+      }
+    },
+    {
+      // v3.50.0 定时任务（NAS 打烊工人闭环：AI 自建→调度器到点自动跑→完成走系统通知）
+      type: "function",
+      function: {
+        name: "schedule_task",
+        description: "创建或管理定时任务：到点后应用会把任务的 prompt 自动发送到绑定的会话让 AI 继续执行（如每天 8:00 巡检日志、每隔 30 分钟检查下载目录）。应用关机/退出时任务不会被执行，重新打开后从下一个到达点继续。",
+        parameters: {
+          type: "object",
+          properties: {
+            action: { type: "string", description: "create / list / delete / toggle（默认 create）" },
+            name: { type: "string", description: "任务名（如「每日日志巡检」；创建必填）" },
+            mode: { type: "string", description: "every=每隔 N 分钟 / daily=每天固定时刻（创建必填）" },
+            interval_minutes: { type: "integer", description: "every 模式的间隔分钟数（≥1，≤1440）" },
+            daily_time: { type: "string", description: "daily 模式的时刻 HH:MM（24 小时制，如 08:30）" },
+            prompt: { type: "string", description: "到点自动发送给 AI 的指令文本（创建必填，写清楚到点要做的事）" },
+            task_name: { type: "string", description: "list/delete/toggle 时指定目标任务名或返回的 id" },
+            enabled: { type: "boolean", description: "创建时是否立即启用（默认 true）" }
+          }
         }
       }
     }
@@ -424,6 +511,150 @@ function firstLine(value) {
   return text.split("\n")[0] || "";
 }
 
+// ────────────────────────────────────────────
+//  v3.50.0 内容搜索（search_files）
+// ────────────────────────────────────────────
+
+/** 迷你 glob → 正则（* = 非跨层任意、** = 跨层任意、? = 单字符；其他字符按普通字符转义） */
+function globToRegExp(glob) {
+  let out = "";
+  for (let i = 0; i < glob.length; i += 1) {
+    const ch = glob[i];
+    if (ch === "*" && glob[i + 1] === "*") {
+      const next = glob[i + 2];
+      // "**/" 语义=零或多层目录；裸 "**" 同任意字符
+      if (next === "/" || next === "\\") { i += 2; out += "(?:.*/)?"; continue; }
+      out += ".*";
+      continue;
+    }
+    if (ch === "*") { out += "[^/\\\\]*"; continue; }
+    if (ch === "?") { out += "[^/\\\\]"; continue; }
+    out += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp(`^${out}$`, "i");
+}
+
+/** 探测二进制：前 1KB 内出现 NUL 即判二进制 */
+function looksBinary(buffer) {
+  const probe = buffer.subarray(0, 1024);
+  return probe.includes(0);
+}
+
+/** 相对路径显示 + 大小写不敏感的 glob 匹配（对文件名做） */
+function fileMatchesGlob(relativePath, globRe) {
+  if (!globRe) return true;
+  const base = relativePath.split(/[/\\]/).pop() || relativePath;
+  return globRe.test(base);
+}
+
+/** 收集工作目录内的候选文件（相对起点递归；跳过二进制；单文件 512KB 截断同 read_file） */
+function collectCandidateFiles(root, startRel, globRe) {
+  const startAbs = resolveInsideWorkdir(root, startRel || ".");
+  const files = [];
+  (function walk(dir, rel) {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
+    catch { return; }
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue; // 软链不追（防环+防越界出工作区）
+      const abs = path.join(dir, entry.name);
+      const relPath = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(abs, relPath);
+      else if (entry.isFile() && fileMatchesGlob(relPath, globRe)) files.push({ abs, relPath });
+    }
+  })(path.resolve(startAbs), path.relative(path.resolve(root), path.resolve(startAbs)).split(path.sep).join("/") || "");
+  // 起点=单文件时直接检索它本身（readdirSync 对文件会抛错；用户点名目标时 glob 不再过滤）
+  let startStat;
+  try { startStat = fs.statSync(startAbs); } catch { return { files, startAbs }; }
+  if (startStat.isFile()) {
+    files.unshift({ abs: path.resolve(startAbs), relPath: path.relative(path.resolve(root), path.resolve(startAbs)).split(path.sep).join("/") || path.basename(String(startAbs)) });
+  }
+  return { files, startAbs };
+}
+
+/** 通用行级搜索：把「正则→行号→命中行（带上下文）」做成可复用，本机分支直用 */
+function searchLines(text, pattern, caseInsensitive) {
+  const flags = ["g", "u", caseInsensitive ? "i" : ""].filter(Boolean).join("");
+  let regex;
+  try { regex = new RegExp(pattern, flags); }
+  catch (error) { throw new Error(`search_files 正则无效：${error.message}`); }
+  return regex;
+}
+
+async function toolSearchFiles(args, workdir) {
+  const pattern = String(args.pattern || "").trim();
+  if (!pattern) throw new Error("search_files 缺少 pattern 参数。");
+  const caseInsensitive = Boolean(args.case_insensitive);
+  const globRe = args.glob ? globToRegExp(String(args.glob)) : null;
+  const maxResults = Math.min(100, Math.max(1, Number(args.max_results) || 100));
+  const regex = searchLines(pattern, pattern, caseInsensitive);
+  const { files, startAbs } = collectCandidateFiles(workdir, args.path, globRe);
+  if (!files.length) return "（没有匹配该过滤条件的文件）";
+  const startTime = Date.now();
+  const lines = [];
+  let total = 0;
+  for (const file of files) {
+    if (Date.now() - startTime > SEARCH_TIMEOUT_MS) {
+      lines.push(`[搜索超时（${Math.round(SEARCH_TIMEOUT_MS / 1000)} 秒），已返回部分结果——请缩小 glob/path 范围重试]`);
+      break;
+    }
+    let stat;
+    try { stat = fs.statSync(file.abs); } catch { continue; }
+    if (stat.size > MAX_FILE_BYTES * 4) continue; // >2MB 的大文件跳过（防内存/CPU 失控）
+    let buffer;
+    try { buffer = fs.readFileSync(file.abs); } catch { continue; }
+    if (looksBinary(buffer)) continue;
+    let content = buffer.toString("utf8");
+    if (Buffer.byteLength(content, "utf8") > MAX_FILE_BYTES) content = Buffer.from(content, "utf8").subarray(0, MAX_FILE_BYTES).toString("utf8");
+    const fileLines = content.split(/\r?\n/);
+    regex.lastIndex = 0;
+    for (let i = 0; i < fileLines.length && total < maxResults; i += 1) {
+      regex.lastIndex = 0;
+      if (!regex.test(fileLines[i])) continue;
+      const from = Math.max(0, i - SEARCH_MAX_CONTEXT);
+      const to = Math.min(fileLines.length - 1, i + SEARCH_MAX_CONTEXT);
+      for (let j = from; j <= to; j += 1) {
+        lines.push(`${file.relPath}:${j + 1}:${fileLines[j].slice(0, 400)}`);
+        total += 1;
+        if (total >= maxResults) break;
+      }
+      lines.push("");
+    }
+    if (total >= maxResults) break;
+  }
+  if (!lines.length) return `（无命中：${pattern}，起点 ${startAbs}）`;
+  return lines.join("\n").trim() + (total >= maxResults ? `\n[命中已达上限 ${maxResults} 行——如需更多请加 glob/max_results 或缩小 path]` : "");
+}
+
+async function sandboxSearchFile(executor, args) {
+  const pattern = String(args.pattern || "").trim();
+  if (!pattern) throw new Error("search_files 缺少 pattern 参数。");
+  const target = resolveInsideWorkdirPosix(SANDBOX_WORKDIR, args.path || ".");
+  const maxResults = Math.min(100, Math.max(1, Number(args.max_results) || 100));
+  const contextLines = SEARCH_MAX_CONTEXT;
+  // 容器内 GNU grep：-r 递归 / -n 行号 / -F 固定串仅当正则传不过去时兜底（一律走正则 -E）
+  const flags = ["-r", "-n", "-E", `-C ${contextLines}`, "-m", String(maxResults)];
+  if (args.case_insensitive) flags.splice(2, 0, "-i");
+  let shellPattern = pattern;
+  try { new RegExp(pattern); } catch (error) { throw new Error(`search_files 正则无效：${error.message}`); }
+  const globArg = args.glob ? `--include=${shellQuote(String(args.glob))}` : "";
+  let result;
+  try {
+    result = await executor.run({
+      command: `docker exec ${SANDBOX_CONTAINER} grep ${flags.join(" ")} ${globArg} ${shellQuote(shellPattern)} ${shellQuote(target)}`,
+      timeoutMs: SEARCH_TIMEOUT_MS
+    });
+  } catch (error) {
+    throw new Error(`沙箱搜索失败：${error.message}`);
+  }
+  if (result.code !== 0 && result.code !== 1) { // grep: 0=有命中 1=无命中 其余=异常
+    throw new Error(`沙箱搜索失败（容器内 ${target}）：${firstLine(result.stderr) || "grep 异常"}`);
+  }
+  const text = `${result.stdout}${result.stderr ? "" : ""}`.trim();
+  if (!text) return `（无命中：${pattern}，沙箱起点 ${target}）`;
+  return truncateOutput(text.replace(/\/workspace\//g, "")) + `\n[沙箱 grep 命中已达上限——如需更多请加 --include 或缩小 path]`;
+}
+
 function cleanAnsi(value) {
   return String(value || "")
     .replace(/\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)/g, "")
@@ -506,15 +737,168 @@ async function toolWebFetch(args) {
 }
 
 // ────────────────────────────────────────────
-//  统一执行入口
+//  v3.50.0 网页搜索（web_search）— 可插拔源，无 key 优先；全源失败如实报错降级 web_fetch
+// ────────────────────────────────────────────
+
+/** 无 key 搜索源注册表（按序尝试；国内可达性=实现轮实测点，源失败自动换下一个） */
+const SEARCH_SOURCES = [
+  {
+    id: "duckduckgo-html",
+    label: "DuckDuckGo",
+    buildRequest: (query) => ({
+      url: "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query),
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36", "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8" }
+    }),
+    // 结果形态：<a class="result__a" href="…">标题</a> + <a class="result__snippet">摘要</a>（href 可能是 //duckduckgo.com/l/?uddg=<编码后的真实URL>
+    parse: (html) => {
+      const results = [];
+      const linkRe = /<a[^>]+class="[^"]*result__a[^"]*"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
+      let match;
+      while ((match = linkRe.exec(html)) !== null) {
+        const hrefRaw = match[1];
+        let href = hrefRaw;
+        const uddg = /[?&]uddg=([^&"]+)/.exec(hrefRaw);
+        if (uddg) href = decodeURIComponent(uddg[1]); // 跳板链接还原真实目标
+        if (href.startsWith("//")) href = `https:${href}`;
+        const title = decodeEntities(match[2].replace(/<[^>]+>/g, "")).trim();
+        results.push({ url: href, title });
+        if (results.length >= 15) break;
+      }
+      // 摘要：与链接顺序对应的 result__snippet 块
+      const snippetRe = /<a[^>]+class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/a>/g;
+      let idx = 0;
+      let snippet;
+      while ((snippet = snippetRe.exec(html)) !== null) {
+        if (results[idx]) results[idx].snippet = decodeEntities(snippet[1].replace(/<[^>]+>/g, "")).trim().slice(0, 300);
+        idx += 1;
+        if (idx >= results.length) break;
+      }
+      return results;
+    }
+  }
+];
+
+async function toolWebSearch(args) {
+  const query = String(args.query || "").trim();
+  if (!query) throw new Error("web_search 缺少 query 参数。");
+  const maxResults = Math.min(15, Math.max(3, Number(args.max_results) || 8));
+  const failures = [];
+  for (const source of SEARCH_SOURCES) {
+    try {
+      const request = source.buildRequest(query);
+      const { body } = await (function fetchWithHeaders() {
+        return new Promise((resolve, reject) => {
+          const parsed = new URL(request.url);
+          const req = (parsed.protocol === "https:" ? https : http).get(parsed, { headers: request.headers, timeout: SEARCH_HTTP_TIMEOUT_MS }, (response) => {
+            if (response.statusCode !== 200) { response.resume(); return reject(new Error(`HTTP ${response.statusCode}`)); }
+            const chunks = [];
+            response.on("data", (chunk) => chunks.push(chunk));
+            response.on("end", () => resolve({ body: Buffer.concat(chunks) }));
+            response.on("error", reject);
+          });
+          req.on("timeout", () => { req.destroy(); reject(new Error("搜索源响应超时")); });
+          req.on("error", reject);
+        });
+      })();
+      const parsed = source.parse(body.toString("utf8")).filter((item) => item.url && item.title).slice(0, maxResults);
+      if (!parsed.length) throw new Error("源返回了零结果");
+      return parsed.map((item, index) => `${index + 1}. ${item.title}\n   ${item.url}${item.snippet ? `\n   ${item.snippet}` : ""}`).join("\n");
+    } catch (error) {
+      failures.push(`${source.label}: ${error.message}`);
+    }
+  }
+  throw new Error(`所有搜索源都失败了（${failures.join("；")}）。可改用 web_fetch 直抓已知 URL，或稍后重试。`);
+}
+
+// ────────────────────────────────────────────
+//  v3.50.0 通用 REST（http_request）— 家里世界调用面
+// ────────────────────────────────────────────
+
+/** 私有网段判定（RFC1918+环回+链路本地；IPv6 简判唯一本地段 fe80::/10 与 fc00::/7） */
+function isPrivateHost(hostname) {
+  const host = String(hostname || "").toLowerCase();
+  if (!host) return true;
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".home") || host === "::1") return true;
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4) {
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    if (a === 10 || a === 127) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 0) return true;
+    return false;
+  }
+  if (host.startsWith("fe80:") || host.startsWith("fc") || host.startsWith("fd")) return true;
+  return false;
+}
+
+const HTTP_ALLOWED_HEADERS = new Set(["accept", "accept-language", "authorization", "content-type", "user-agent", "cookie", "x-api-key", "range", "if-match", "if-none-match"]);
+
+async function toolHttpRequest(args, context) {
+  const url = String(args.url || "").trim();
+  let parsed;
+  try { parsed = new URL(url); } catch { throw new Error(`无效 URL：${url}`); }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error("http_request 仅支持 http/https 协议。");
+  // SSRF 折中（NAS 场景）：内网是刚需默认放行；settings.cloudHttpAllowPrivate 关掉后内网拒绝。
+  const allowPrivate = context?.allowPrivateNetwork !== false; // 默认 true（未注入视为放行）
+  if (!allowPrivate && isPrivateHost(parsed.hostname)) {
+    throw new Error(`http_request 已禁止访问内网地址（${parsed.hostname}）。如需访问家中 NAS/自建服务，请在设置中开启「允许访问内网」。`);
+  }
+  const method = String(args.method || "GET").toUpperCase();
+  if (!["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD"].includes(method)) throw new Error(`不支持的 HTTP 方法：${method}`);
+  const headers = { "User-Agent": "AgentChatPro/3.50.0 (+http_request)", "Accept": "*/*" };
+  if (args.headers && typeof args.headers === "object" && !Array.isArray(args.headers)) {
+    for (const [key, value] of Object.entries(args.headers)) {
+      const name = String(key || "").trim();
+      if (!name || !HTTP_ALLOWED_HEADERS.has(name.toLowerCase())) continue; // 白名单外丢弃（防 host/content-length 注入）
+      headers[name] = String(value ?? "");
+    }
+  }
+  const timeoutMs = Math.min(60000, Math.max(1000, Number(args.timeout_ms) || HTTP_TIMEOUT_MS));
+  const hasBody = ["POST", "PUT", "PATCH"].includes(method) && typeof args.body === "string" && args.body.length > 0;
+  return new Promise((resolve, reject) => {
+    const request = (parsed.protocol === "https:" ? https : http).request(parsed, { method, headers, timeout: timeoutMs }, (response) => {
+      const chunks = [];
+      let size = 0;
+      response.on("data", (chunk) => {
+        size += chunk.length;
+        if (size <= MAX_HTTP_BYTES) chunks.push(chunk);
+      });
+      response.on("end", () => {
+        let bodyText = Buffer.concat(chunks).toString("utf8");
+        if (size > MAX_HTTP_BYTES) bodyText += `\n[响应体超过 ${Math.round(MAX_HTTP_BYTES / 1024)}KB，已截断，总大小 ${size} 字节]`;
+        const headerLines = Object.entries(response.headers).slice(0, 12).map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join("; ") : value}`);
+        const contentType = String(response.headers["content-type"] || "");
+        const isTextLike = !contentType || contentType.startsWith("text/") || /json|xml|javascript|csv|html|x-www-form-urlencoded|plain/i.test(contentType);
+        const display = isTextLike ? (bodyText || "（空响应体）") : `[二进制或非文本响应：${contentType}，${size} 字节（内容不展示）]`;
+        resolve(`HTTP ${response.statusCode} ${response.statusMessage || ""}\n${headerLines.join("\n")}\n\n${display}`);
+      });
+      response.on("error", reject);
+    });
+    request.on("timeout", () => { request.destroy(); reject(new Error(`请求超时（${Math.round(timeoutMs / 1000)} 秒）。`)); });
+    request.on("error", reject);
+    if (hasBody) request.write(args.body);
+    request.end();
+  });
+}
+
+// ────────────────────────────────────────────
+//  v3.50.0 定时任务（schedule_task）— 调度在主进程 task-scheduler.cjs，经注入执行器调用
 // ────────────────────────────────────────────
 
 /**
  * 执行一次工具调用。
  * @param {{id?:string, name:string, arguments:string|object}} call
- * @param {{workdir?:string, allowCommand:boolean, onLog?:Function, sandboxExecutor?:{enabled:boolean, run:Function}}} context
+ * @param {{workdir?:string, allowCommand:boolean, onLog?:Function,
+ *   sandboxExecutor?:{enabled:boolean, run:Function},
+ *   schedulerExecutor?:{run:Function},
+ *   allowPrivateNetwork?:boolean}} context
  *   - v3.22.0：context.sandboxExecutor 存在且 enabled 时，文件/命令工具走 NAS Docker 沙箱执行；
  *     workdir 校验跳过（工作目录固定为容器内 /workspace，由沙箱工作卷挂载）。
+ *   - v3.50.0：context.schedulerExecutor.run(args) 主进程定时任务调度器执行器（schedule_task；
+ *     单聊/群聊两链都注入）；context.allowPrivateNetwork=false 时 http_request 拒绝内网地址
+ *     （默认放行=NAS 场景刚需，settings.cloudHttpAllowPrivate 全局开关）。
  * @returns {Promise<string>} 回填给 API 的工具结果文本
  */
 async function executeToolCall(call, context) {
@@ -536,7 +920,11 @@ async function executeToolCall(call, context) {
       case "read_file": return sandboxReadFile(executor, args);
       case "write_file": return sandboxWriteFile(executor, args);
       case "list_directory": return sandboxListDirectory(executor, args);
+      case "search_files": return sandboxSearchFile(executor, args); // v3.50.0：容器内 grep，与文件工具同一 /workspace 世界
       case "web_fetch": return toolWebFetch(args); // 容器默认断网，抓网仍由 ACP 本机承担
+      case "web_search": return toolWebSearch(args); // 容器默认断网，搜索同走 ACP 本机
+      case "http_request": return toolHttpRequest(args, context); // 容器默认断网，REST 同走 ACP 本机（可触内网=NAS 场景刚需）
+      case "schedule_task": return context?.schedulerExecutor?.run(args) ?? Promise.reject(new Error("定时任务能力未就绪（调度器未注入）。"));
       case "run_command":
         if (!context?.allowCommand) throw new Error("命令执行未开启。请在设置中开启「允许执行命令」（有安全风险）。");
         return sandboxRunCommand(executor, args);
@@ -552,7 +940,13 @@ async function executeToolCall(call, context) {
     case "read_file": return toolReadFile(args, workdir);
     case "write_file": return toolWriteFile(args, workdir);
     case "list_directory": return toolListDirectory(args, workdir);
+    case "search_files": return toolSearchFiles(args, workdir); // v3.50.0
     case "web_fetch": return toolWebFetch(args);
+    case "web_search": return toolWebSearch(args); // v3.50.0
+    case "http_request": return toolHttpRequest(args, context); // v3.50.0（context.allowPrivateNetwork 由 main.cjs 注入）
+    case "schedule_task": // v3.50.0（调度器是 ACP 本机能力，与沙箱无关——两分支同路）
+      if (!context?.schedulerExecutor?.run) throw new Error("定时任务能力未就绪（调度器未注入）。");
+      return context.schedulerExecutor.run(args);
     case "run_command":
       if (!context?.allowCommand) throw new Error("命令执行未开启。请在设置中开启「允许执行命令」（有安全风险）。");
       return toolRunCommand(args, workdir);
@@ -568,12 +962,17 @@ module.exports = {
   SANDBOX_CONTAINER,
   SANDBOX_WORKDIR,
   ASK_USER_HINT,
+  SAVE_SKILL_HINT,
+  SEARCH_MAX_HITS,
+  SEARCH_SOURCES,
   createAskUserRegistry,
   ASK_USER_TIMEOUT,
   ASK_USER_STOPPED,
   executeToolCall,
   resolveInsideWorkdir,
   resolveInsideWorkdirPosix,
+  globToRegExp,
+  isPrivateHost,
   toAnthropicTools,
   toolDefinitions
 };

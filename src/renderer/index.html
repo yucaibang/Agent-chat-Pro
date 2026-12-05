@@ -166,6 +166,13 @@
         <!-- v3.36.0「听说」：麦克风语音输入（录音→云端转录→文字插入输入框；详见 voice-transcribe.cjs） -->
         <button id="voice" type="button" class="voice-button" title="听说：点击开始，对着麦克风说话，说完再点一次结束（Esc 可取消）">🎤 听说</button>
         <button id="attach" type="button" class="attach-button" title="添加图片或文件">＋</button>
+        <!-- v3.50.0 技能库：口令一键填入 / 沉淀管理 / 定时任务面（AI 经 ```save_skill 块建议沉淀，此处人工兜底） -->
+        <div class="composer-mode-selector" id="skill-selector">
+          <button id="skill-trigger" type="button" class="attach-button skill-trigger" title="技能库">🧩</button>
+          <div class="composer-mode-popup" id="skill-popup" hidden>
+            <div class="think-panel" id="skill-panel"></div>
+          </div>
+        </div>
         <div class="composer-mode-selector" id="composer-mode-selector">
           <button id="composer-mode-trigger" type="button" class="composer-mode-trigger" title="工作模式">🛡</button>
           <div class="composer-mode-popup" id="composer-mode-popup" hidden>

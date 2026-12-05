@@ -58,16 +58,23 @@ function step7_checksums(info) {
   return `${digest}  ${path.basename(installer)}`;
 }
 
-// 需要编译为字节码的文件（核心防破解模块）
-const BYTECODE_FILES = [
-  "src/main/cloud-brand.cjs",
-  "src/main/integrity-guard.cjs",
-  "src/main/main.cjs",
-  "src/main/settings.cjs",
-  "src/main/cloud-chat.cjs",
-  "src/main/ssh.cjs",
-  "src/main/cache-cleaner.cjs",
-];
+// v3.50.0 防破解扩面（用户指令「普通模块也要粗糙」——GPT 逆向审核实：旧清单只护 7 个核心，
+// 其余主进程模块仅 medium 混淆可被 AI 工具自动还原）：
+// BYTECODE_FILES 改为**动态派生 = 混淆清单全量**（scripts/obfuscate.cjs OBFUSCATE_FILES.medium
+// 为单一事实源——新主进程模块只要登记进混淆清单就自动进字节码+加密体体系，杜绝「登记了混淆
+// 没进字节码」的分层裸奔态）。排除集仅两类（机理硬约束，不随功能扩张）：
+//  ① bytecode-fallback.cjs —— 解密执行器本尊，loader 指向自身即循环；
+//  ② preload.cjs —— Electron contextBridge 沙箱限制（混淆/编码必白屏，v1 教训，混淆清单天然 skip）。
+// edition.cjs 留在派生集：bridge 形态覆写（step 前置 489 行）先于混淆与 .enc 编译，加密内容 = 覆写后产物，语义正确。
+const { OBFUSCATE_FILES } = require("./obfuscate.cjs");
+const BYTECODE_EXCLUDED = new Set([
+  "src/main/bytecode-fallback.cjs",
+  "src/main/preload.cjs",
+]);
+const BYTECODE_FILES = (OBFUSCATE_FILES.medium || [])
+  .map((relative) => `src/${relative}`)
+  .filter((file) => !BYTECODE_EXCLUDED.has(file))
+  .sort();
 
 // 构建目标平台（step3 的 electron-builder --win 恒为 Windows）
 const TARGET_PLATFORM = "win32";

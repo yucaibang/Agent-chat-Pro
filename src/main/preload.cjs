@@ -34,6 +34,18 @@ contextBridge.exposeInMainWorld("agentChatPro", {
   // v3.22.0 云办公二期：沙箱状态查询与临时联网切换（立即生效动作，非表单保存）
   getSandboxStatus: () => ipcRenderer.invoke("sandbox:status"),
   setSandboxNetwork: (enabled) => ipcRenderer.invoke("sandbox:setNetwork", enabled),
+  // ── v3.50.0 技能库（技能自生长三层）+ 定时任务管理面 ──
+  saveSkillEntry: (input) => ipcRenderer.invoke("skills:save", input),
+  listSkills: () => ipcRenderer.invoke("skills:list"),
+  deleteSkill: (id) => ipcRenderer.invoke("skills:delete", id),
+  listSchedules: () => ipcRenderer.invoke("schedules:list"),
+  scheduleAction: (input) => ipcRenderer.invoke("schedules:action", input),
+  onTaskSchedulerFired: (handler) => ipcRenderer.on("task-scheduler:fire", (_event, payload) => {
+    try { handler(payload || {}); } catch { /* 渲染层异常不炸 IPC 通道 */ }
+  }),
+  onTaskSchedulerActivated: (handler) => ipcRenderer.on("task-scheduler:activated", (_event, payload) => {
+    try { handler(payload || {}); } catch { /* 同上 */ }
+  }),
   // ── 模型管理 IPC ──
   getModelStatus: () => ipcRenderer.invoke("model:status"),
   initializeModelAdminPassword: (input) => ipcRenderer.invoke("model:initialize-password", input),

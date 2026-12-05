@@ -155,6 +155,9 @@ async function main() {
       "main/cloud-chat.cjs": ["responseTimer"],
       "main/adapters/ssh-cli-base.cjs": ["stream"],
       "main/modules/foundation/signal-contract/signal-chain.cjs": ["moduleId", "operation", "action", "opened"],
+      // v3.50.0：coexistence-scanner 补登进混淆清单后首入扫描视野——region 是两个独立
+      // for (const region of ...) 循环各自的逐迭代绑定（同名跨循环，检测器按名字聚合误报），合法形态
+      "main/coexistence-scanner.cjs": ["region"],
     };
     const others = [...OBFUSCATE_FILES.medium, "main/cloud-models.cjs"].filter(rel => !WHITE[rel] && rel !== "main/main.cjs");
     for (const rel of Object.keys(WHITE)) {

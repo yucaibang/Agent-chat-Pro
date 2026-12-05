@@ -93,6 +93,9 @@ const OBFUSCATE_FILES = {
     "main/plan-convention.cjs", // Agent plan 云端路 ```plan 约定注入（v3.20.0 F5）
     "main/ask-convention.cjs",  // AI 选择题 ```ask_user 约定注入（v3.25.0 三模式补全）
     "main/task-notify.cjs",     // 任务完成系统通知：决策矩阵与通知文案纯函数（v3.41.0）
+    "main/coexistence-scanner.cjs", // 共存扫描（v3.49.1 装机自查发现漏登记——v3.50.0 补登）
+    "main/task-scheduler.cjs",  // 定时任务调度器：schedule_task 主进程侧（v3.50.0 四件套）
+    "main/skills-library.cjs",  // 技能库：技能自生长三层落库+system prompt 注入（v3.50.0）
     "main/agent-pool.cjs",      // 多 AI 对话（工作）：Agent 池与工作组建档（v3.35.6 模块一）
     "main/workgroup-chat.cjs",  // 多 AI 对话（工作）：群聊引擎与 Sub-Agent 包工头（v3.35.6 模块三四）
     "main/updater.cjs",         // 应用内更新检测：双线路双判据 + 三层校验 + NSIS 静默装（v3.44.0）

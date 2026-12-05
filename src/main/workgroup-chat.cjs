@@ -260,7 +260,11 @@ async function runCloudMemberTurn(ctx, agent, input, group, rosterNames) {
               workdir: toolsInfo.sandbox ? "/workspace" : toolsInfo.workdir,
               allowCommand: toolsInfo.allowCommand,
               onLog: ctx.log,
-              sandboxExecutor: toolsInfo.sandbox ? ctx.sandboxBridge?.executor : undefined
+              sandboxExecutor: toolsInfo.sandbox ? ctx.sandboxBridge?.executor : undefined,
+              // v3.50.0：四件套随行——schedule_task 群聊只开放管理（schedulerExecutor 注入 create 被锁），
+              // http_request 内网开关与单聊同源
+              schedulerExecutor: toolsInfo.schedulerExecutor,
+              allowPrivateNetwork: toolsInfo.allowPrivateNetwork
             });
             card.status = "completed";
             card.result = String(output).slice(0, 400);
