@@ -305,7 +305,8 @@ async function runStaticTests() {
   await test("B2. createSandboxBridge 定义：SSH connect + docker exec 通道 + dispose 释放", () => {
     assert.ok(/createSandboxBridge: async \(\)/.test(mainSrc), "groupDeps 应定义 createSandboxBridge");
     const from = mainSrc.indexOf("createSandboxBridge");
-    const seg = mainSrc.slice(from, from + 2600);
+    // v3.50.2 牵动：groupTools() 注入 skillsPrompt 字段（Bug D 修复）在窗口内增 ~250 字符，2600→3100 扩窗
+    const seg = mainSrc.slice(from, from + 3100);
     assert.ok(/await connect\(/.test(seg), "应建立 SSH 连接（connect）");
     assert.ok(/exec\(client, command, \{ timeoutMs, label: "沙箱命令", stdin \}\)/.test(seg), "命令应经 docker exec 通道");
     assert.ok(/dispose: \(\) => \{ try \{ client\.end\(\); \} catch/.test(seg), "dispose 应释放 SSH 连接");

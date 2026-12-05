@@ -5995,6 +5995,15 @@ if (window.agentChatPro.onTaskSchedulerFired) {
       setConnection(`定时任务「${taskName}」到点：内容已放入输入框，确认后发送`, "connected");
       return;
     }
+    // v3.50.2 修复（Bug F）：activeId 闸内 sendMessage 静默 return（不抛错→catch 不触发），
+    // 任务指令会无声丢失——正忙时改放输入框+提示，用户随后手动发送
+    if (activeId) {
+      elements.prompt.value = prompt;
+      adjustTextarea();
+      onPromptInputChanged();
+      setConnection(`定时任务「${taskName}」到点：当前有任务进行中，指令已放入输入框，稍后发送`, "connected");
+      return;
+    }
     if (targetId && targetId !== conversationId) {
       try { await loadConversation(targetId); }
       catch { setConnection(`定时任务「${taskName}」的绑定会话已删除，指令已放入输入框`, "connected"); elements.prompt.value = prompt; adjustTextarea(); onPromptInputChanged(); return; }
@@ -6004,7 +6013,9 @@ if (window.agentChatPro.onTaskSchedulerFired) {
   });
 }
 
-// ── v3.50.0 定时任务通知点击回跳：切会话+自动发送（自动发送被输入框草稿挡住时只提示） ──
+// ── v3.50.0 定时任务通知点击回跳：切会话+回看 ──
+// v3.50.2 修复（Bug B）：去掉自动发送——fire 事件已自动执行过同一任务，点通知再自动发一遍=同一任务双发。
+// 回跳语义改为「带我回去看」：切到绑定会话；输入框为空时把任务指令回填（不发送），确认后用户自行发送。
 if (window.agentChatPro.onTaskSchedulerActivated) {
   window.agentChatPro.onTaskSchedulerActivated(async (data) => {
     const targetId = String((data && data.conversationId) || "");
@@ -6013,10 +6024,14 @@ if (window.agentChatPro.onTaskSchedulerActivated) {
     if (targetId && targetId !== conversationId) {
       try { await loadConversation(targetId); } catch { /* 回跳失败不炸 */ }
     }
-    if (prompt) {
-      try { await sendMessage(`（定时任务「${taskName}」自动执行）\n${prompt}`); }
-      catch (error) { setConnection(`定时任务「${taskName}」执行失败：${error.message}`, "connected"); }
+    // 输入框为空才回填——fire 自动执行若被草稿/闸拦下，指令已在输入框，不清不动
+    if (prompt && !elements.prompt.value.trim()) {
+      elements.prompt.value = prompt;
+      adjustTextarea();
+      onPromptInputChanged();
+      setConnection(`定时任务「${taskName}」：已切到绑定会话，指令已放入输入框（不自动重复执行，确认后发送）`, "connected");
     }
+    focusPrompt();
   });
 }
 elements.filePicker.addEventListener("change", () => { addFiles(elements.filePicker.files); elements.filePicker.value = ""; });

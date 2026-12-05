@@ -101,11 +101,15 @@ function buildGroupMessages(conversation, systemPrompt) {
   return messages;
 }
 
-/** 群成员系提示词（协作协议 + 层级锁死声明 + v3.37.0 真实环境段） */
-function groupSystemPrompt(groupName, rosterNames, selfName, modeSystemPrompt, environmentText) {
+/** 群成员系提示词（协作协议 + 层级锁死声明 + v3.37.0 真实环境段）
+ *  v3.50.2 修复（Bug D）：加第 6 参 skillsPrompt（判断词汇+技能索引文本，由调用方算好传入——
+ *  本函数保持纯拼接身份、不依赖 skills-library，既有单测四参调用形态兼容<缺省=不拼>）。
+ *  v3.50.0 三层沉淀只进单聊链，群成员对判断词汇失明；SAVE_SKILL_HINT 仍只进单聊（群聊沉淀收口在单聊，设计选择）。 */
+function groupSystemPrompt(groupName, rosterNames, selfName, modeSystemPrompt, environmentText, skillsPrompt) {
   const rosterText = rosterNames.map((name) => `@${name}`).join(" · ");
   return [
     modeSystemPrompt || "",
+    skillsPrompt || "",
     environmentText || "",
     ASK_USER_HINT,
     `——多智能体协作协议（群「${groupName}」）——`,
@@ -129,8 +133,9 @@ async function runCloudMemberTurn(ctx, agent, input, group, rosterNames) {
   const modeConfig = input.workModeId ? await (async () => { try { return await ctx.deps.getMode(input.workModeId); } catch { return null; } })() : null;
   // v3.37.0 群成员「各自干活」：工具执行组随群轮编排层一次取值（v3.42.0 修复②：沙箱开启照常注入工具组，
   // 工具走 ctx.sandboxBridge 共享执行器在容器内 /workspace 执行）
-  const toolsInfo = ctx.toolsInfo || { enabled: false, sandbox: false, allowCommand: false, workdir: "", environmentText: "" };
-  const systemPrompt = groupSystemPrompt(group.name, rosterNames, agent.name, appendPlanConvention(modeConfig?.systemPrompt || ""), toolsInfo.environmentText || "");
+  const toolsInfo = ctx.toolsInfo || { enabled: false, sandbox: false, allowCommand: false, workdir: "", environmentText: "", skillsPrompt: "" };
+  // v3.50.2 修复（Bug D）：第 6 参接入技能库段（文本由 main.cjs groupTools() 现取随 ctx 注入）
+  const systemPrompt = groupSystemPrompt(group.name, rosterNames, agent.name, appendPlanConvention(modeConfig?.systemPrompt || ""), toolsInfo.environmentText || "", toolsInfo.skillsPrompt || "");
   // 红线②：群成员请求体独立构建（@名牌归因 + 协作协议系统段；每次全新数组零共享引用）
   const cloudMessages = buildGroupMessages(conversation, systemPrompt);
   const globalCloud = getCloudAiConfig();

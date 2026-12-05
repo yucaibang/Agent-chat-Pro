@@ -151,9 +151,11 @@ function manageTasks(tasks, args, userDataDir) {
 /** 创建任务（含落盘；conversationId 绑定=到点自动发往的会话） */
 function createTask(tasks, args, userDataDir) {
   if (tasks.length >= MAX_TASKS) throw new Error(`定时任务已达上限（${MAX_TASKS} 个），请先删除不再需要的任务。`);
-  const dup = tasks.find((task) => task.name === String(args.name || "").trim());
-  if (dup) throw new Error(`已存在同名任务「${dup.name}」，换一个名字或先删除。`);
+  // v3.50.2 修复（Bug E）：重名检查必须在 validateTaskInput 之后、用截断后的 task.name 比较——
+  // 库里落的是截断名（MAX_NAME_LEN=60），旧版用未截断 name 比较，>60 字符任务名截断后可与既有任务撞名重复创建。
   const task = validateTaskInput(args);
+  const dup = tasks.find((existing) => existing.name === task.name);
+  if (dup) throw new Error(`已存在同名任务「${dup.name}」，换一个名字或先删除。`);
   task.id = `sk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   task.createdAt = new Date().toISOString();
   task.nextRunAt = computeNextRunAt(task, new Date(task.createdAt));

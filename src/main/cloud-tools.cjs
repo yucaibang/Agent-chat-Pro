@@ -547,29 +547,39 @@ function fileMatchesGlob(relativePath, globRe) {
   return globRe.test(base);
 }
 
-/** 收集工作目录内的候选文件（相对起点递归；跳过二进制；单文件 512KB 截断同 read_file） */
-function collectCandidateFiles(root, startRel, globRe) {
+/** 收集工作目录内的候选文件（相对起点递归；跳过二进制；单文件 512KB 截断同 read_file）
+ *  v3.50.2 修复（Bug C）：改 fs.promises.readdir 异步递归——旧版同步 readdirSync 无让出无上限，
+ *  大工作区（node_modules 数十万文件）会冻结主进程全部窗口（v3.47.0 同步写冻结同型教训重演风险）。
+ *  每目录 await 让出主进程事件循环，另加 SEARCH_MAX_FILES 条目上限快速止损；超限 truncated=true
+ *  由调用方在结果尾部注记提示缩小范围。 */
+const SEARCH_MAX_FILES = 5000; // 候选文件收集上限
+
+async function collectCandidateFiles(root, startRel, globRe) {
   const startAbs = resolveInsideWorkdir(root, startRel || ".");
   const files = [];
-  (function walk(dir, rel) {
+  const walk = async (dir, rel) => {
+    if (files.length >= SEARCH_MAX_FILES) return; // 超限即止（截断态由最终判定统一产出）
     let entries;
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
+    try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); }
     catch { return; }
     for (const entry of entries) {
+      if (files.length >= SEARCH_MAX_FILES) return;
       if (entry.isSymbolicLink()) continue; // 软链不追（防环+防越界出工作区）
       const abs = path.join(dir, entry.name);
       const relPath = rel ? `${rel}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) walk(abs, relPath);
+      if (entry.isDirectory()) await walk(abs, relPath);
       else if (entry.isFile() && fileMatchesGlob(relPath, globRe)) files.push({ abs, relPath });
     }
-  })(path.resolve(startAbs), path.relative(path.resolve(root), path.resolve(startAbs)).split(path.sep).join("/") || "");
-  // 起点=单文件时直接检索它本身（readdirSync 对文件会抛错；用户点名目标时 glob 不再过滤）
+  };
+  await walk(path.resolve(startAbs), path.relative(path.resolve(root), path.resolve(startAbs)).split(path.sep).join("/") || "");
+  const truncated = files.length >= SEARCH_MAX_FILES;
+  // 起点=单文件时直接检索它本身（readdir 对文件会抛错→walk 空手而归；用户点名目标时 glob 不再过滤）
   let startStat;
-  try { startStat = fs.statSync(startAbs); } catch { return { files, startAbs }; }
+  try { startStat = await fs.promises.stat(startAbs); } catch { return { files, startAbs, truncated }; }
   if (startStat.isFile()) {
     files.unshift({ abs: path.resolve(startAbs), relPath: path.relative(path.resolve(root), path.resolve(startAbs)).split(path.sep).join("/") || path.basename(String(startAbs)) });
   }
-  return { files, startAbs };
+  return { files, startAbs, truncated };
 }
 
 /** 通用行级搜索：把「正则→行号→命中行（带上下文）」做成可复用，本机分支直用 */
@@ -588,8 +598,10 @@ async function toolSearchFiles(args, workdir) {
   const globRe = args.glob ? globToRegExp(String(args.glob)) : null;
   const maxResults = Math.min(100, Math.max(1, Number(args.max_results) || 100));
   const regex = searchLines(pattern, pattern, caseInsensitive);
-  const { files, startAbs } = collectCandidateFiles(workdir, args.path, globRe);
-  if (!files.length) return "（没有匹配该过滤条件的文件）";
+  // v3.50.2 修复（Bug C）：收集改异步；截断态在结果尾部注记，防用户误以为全量已检
+  const { files, startAbs, truncated } = await collectCandidateFiles(workdir, args.path, globRe);
+  const capNote = truncated ? `\n[目录扫描已达候选上限 ${SEARCH_MAX_FILES} 个文件——大目录已截断，请缩小 path 或用 glob 收窄范围，以免漏检]` : "";
+  if (!files.length) return `（没有匹配该过滤条件的文件）${capNote}`;
   const startTime = Date.now();
   const lines = [];
   let total = 0;
@@ -622,8 +634,8 @@ async function toolSearchFiles(args, workdir) {
     }
     if (total >= maxResults) break;
   }
-  if (!lines.length) return `（无命中：${pattern}，起点 ${startAbs}）`;
-  return lines.join("\n").trim() + (total >= maxResults ? `\n[命中已达上限 ${maxResults} 行——如需更多请加 glob/max_results 或缩小 path]` : "");
+  if (!lines.length) return `（无命中：${pattern}，起点 ${startAbs}）${capNote}`;
+  return lines.join("\n").trim() + (total >= maxResults ? `\n[命中已达上限 ${maxResults} 行——如需更多请加 glob/max_results 或缩小 path]` : "") + capNote;
 }
 
 async function sandboxSearchFile(executor, args) {
@@ -1000,7 +1012,9 @@ module.exports = {
   ASK_USER_HINT,
   SAVE_SKILL_HINT,
   SEARCH_MAX_HITS,
+  SEARCH_MAX_FILES,
   SEARCH_SOURCES,
+  collectCandidateFiles,
   createAskUserRegistry,
   ASK_USER_TIMEOUT,
   ASK_USER_STOPPED,

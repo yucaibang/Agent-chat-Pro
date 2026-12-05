@@ -1396,7 +1396,9 @@ app.whenReady().then(async () => {
       // v3.20.0 F5：云端路 Agent plan——system prompt 幂等追加 ```plan 约定段（渲染层 extractPlanBlocks 解析）
       // v3.24.0：再拼 ask_user 选择题提问约定（工具开放后告知 AI 何时该提问）
       // v3.50.0：再拼 save_skill 技能沉淀约定 + 技能库注入段（判断词汇全文+技能索引；口令不进 prompt）
-      const systemPrompt = appendPlanConvention(modeConfig?.systemPrompt || "") + ASK_USER_HINT + SAVE_SKILL_HINT + skillsLibrary.buildSkillsPrompt(skillsLibrary.loadLibrary(getSkillsDataDir()));
+      // v3.50.2 修复（Bug A）：技能库目录改 schedulerSkillsDataDir()——旧版 getSkillsDataDir 全仓无定义，
+      // 云端单聊每轮构建 systemPrompt 必炸 ReferenceError（TDZ 扫描器只查声明前使用，查不出未定义标识符）
+      const systemPrompt = appendPlanConvention(modeConfig?.systemPrompt || "") + ASK_USER_HINT + SAVE_SKILL_HINT + skillsLibrary.buildSkillsPrompt(skillsLibrary.loadLibrary(schedulerSkillsDataDir()));
       // v3.35.6 修复：删去旧 push——buildMessages 已含刚落库的用户消息，旧版再 push 一次=每轮双发
       // （P12 初版遗留：请求消息序列 user×2，白耗 token 且易致 AI 回答偏题；工具轮 tool 回填不受影响）
       const cloudMessages = buildMessages(conversation, systemPrompt);
@@ -2163,6 +2165,10 @@ app.whenReady().then(async () => {
         allowCommand,
         workdir: sandboxEnabled ? "/workspace" : workdir,
         environmentText: sandboxEnabled ? cloudSandboxEnvironmentNote() : cloudEnvironmentNote(),
+        // v3.50.2 修复（Bug D）：群成员 systemPrompt 拼技能库段（判断词汇+技能索引）——v3.50.0 三层沉淀
+        // 只进单聊链，群成员对 preference「用户长期约定」失明。文本在此现取（库更新即时生效），
+        // 拼接在 groupSystemPrompt 第 6 参；SAVE_SKILL_HINT 仍只进单聊（群聊沉淀收口在单聊，设计选择）
+        skillsPrompt: skillsLibrary.buildSkillsPrompt(skillsLibrary.loadLibrary(schedulerSkillsDataDir())),
         // v3.50.0：群聊链工具 context 扩注入——schedule_task 只开放管理（群轮无会话绑定锚点，
         // create 交给单聊；list/delete/toggle 可用）；内网开关跟单聊同源
         schedulerExecutor: { run: (toolArgs) => schedulerToolRun(toolArgs, "") },
