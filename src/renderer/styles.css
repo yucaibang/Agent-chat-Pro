@@ -1266,6 +1266,11 @@ body.devpanel-absent .dev-panel, body.devpanel-absent .dev-rail { display: none 
 .dev-tree-row .tree-name { overflow: hidden; text-overflow: ellipsis; }
 .dev-tree-row.hidden-file { color: var(--text-muted); }
 .dev-tree-row.size { margin-left: auto; font-size: 10px; color: var(--text-muted); flex: 0 0 auto; }
+/* v3.50.3（IDE 补账）：文件行操作钮（hover 显形；目录行不产钮） */
+.dev-tree-row .tree-act { flex: 0 0 auto; border: none; background: transparent; color: var(--text-muted); cursor: pointer; font-size: 10.5px; padding: 0 1px; opacity: 0; transition: opacity .12s; }
+.dev-tree-row:hover .tree-act { opacity: 1; }
+.dev-tree-row .tree-act:hover { color: var(--text-primary); }
+.dev-tree-row .tree-rename { flex: 1; min-width: 0; border: 1px solid var(--accent, #4f8ef7); border-radius: 4px; background: var(--bg-input, #11171b); color: var(--text-primary); padding: 1px 5px; font-size: 11.5px; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
 .dev-tree-note { padding: 4px 10px; font-size: 10.5px; color: var(--text-muted); }
 
 /* IDE 编辑弹窗（复刻 settings-dialog 的居中弹层心智；VS Code 侧栏页签+行号编辑区） */
@@ -1286,9 +1291,27 @@ body.devpanel-absent .dev-panel, body.devpanel-absent .dev-rail { display: none 
 .ide-save { border: 1px solid color-mix(in srgb, var(--accent, #16a34a) 55%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--accent, #16a34a) 14%, transparent); color: #9cdeb0; padding: 5px 10px; font-size: 11.5px; cursor: pointer; }
 .ide-save:hover { background: color-mix(in srgb, var(--accent, #16a34a) 24%, transparent); }
 .ide-close { border: 1px solid var(--border-sidebar); border-radius: 8px; background: transparent; color: var(--text-secondary); padding: 5px 9px; font-size: 11.5px; cursor: pointer; }
+/* v3.50.3（IDE 补账）：语法高亮 token 色变量（dark 默认 + light 覆盖；主题中立） */
+:root { --hl-cmt: #647a90; --hl-str: #8fd0f7; --hl-kw: #c792ea; --hl-num: #f0b073; --hl-key: #7bd88f; --hl-attr: #f7ce68; --hl-tag: #f07178; --hl-var: #8ccf9b; --hl-meta: #e0b96a; }
+:root[data-theme="light"] { --hl-cmt: #8a94a0; --hl-str: #0d6ea1; --hl-kw: #8250df; --hl-num: #b45309; --hl-key: #116329; --hl-attr: #9a6700; --hl-tag: #cf222e; --hl-var: #0a7c5a; --hl-meta: #955000; }
 .ide-editor-body { flex: 1; min-height: 0; display: flex; background: var(--bg-code, #10151b); }
 .ide-gutter { flex: 0 0 auto; width: 52px; padding: 10px 8px; text-align: right; color: var(--text-muted); font: 12px/1.55 "Cascadia Code", Consolas, ui-monospace, monospace; background: transparent; border-right: 1px solid var(--border-sidebar); overflow: hidden; user-select: none; }
-.ide-editor { flex: 1; min-width: 0; resize: none; border: none; outline: none; background: transparent; color: var(--text-primary); font: 12px/1.55 "Cascadia Code", Consolas, ui-monospace, monospace; padding: 10px 12px; white-space: pre; overflow: auto; tab-size: 2; }
+/* v3.50.3（IDE 补账）：pre 覆盖层结构——wrap 相对定位容器，pre 绝对铺底（指针穿透、
+   滚动由 JS 同步），textarea 相对层文字透明/光标可见；两者字体、行高、内边距、
+   white-space、tab-size 必须逐字一致，任何一侧漂移都会造成对位错层。 */
+.ide-editor-wrap { flex: 1; min-width: 0; position: relative; display: flex; }
+.ide-hl { position: absolute; inset: 0; z-index: 0; margin: 0; overflow: hidden; pointer-events: none; color: var(--text-primary); font: 12px/1.55 "Cascadia Code", Consolas, ui-monospace, monospace; padding: 10px 12px; white-space: pre; tab-size: 2; box-sizing: border-box; }
+.ide-hl .tok-cmt { color: var(--hl-cmt); font-style: italic; }
+.ide-hl .tok-str { color: var(--hl-str); }
+.ide-hl .tok-kw { color: var(--hl-kw); }
+.ide-hl .tok-num { color: var(--hl-num); }
+.ide-hl .tok-key { color: var(--hl-key); }
+.ide-hl .tok-attr { color: var(--hl-attr); }
+.ide-hl .tok-tag { color: var(--hl-tag); }
+.ide-hl .tok-var { color: var(--hl-var); }
+.ide-hl .tok-meta { color: var(--hl-meta); }
+.ide-editor { position: relative; z-index: 1; flex: 1; min-width: 0; resize: none; border: none; outline: none; background: transparent; color: transparent; caret-color: var(--text-primary); font: 12px/1.55 "Cascadia Code", Consolas, ui-monospace, monospace; padding: 10px 12px; white-space: pre; overflow: auto; tab-size: 2; }
+.ide-editor::selection { background: color-mix(in srgb, var(--accent, #4f8ef7) 30%, transparent); }
 .ide-status { padding: 6px 12px; border-top: 1px solid var(--border-sidebar); font-size: 10.5px; color: var(--text-muted); }
 
 /* ── v3.35.6 多 AI 对话（工作）：群聊 UI（亮暗主题经 CSS 变量自动适配） ───────────── */

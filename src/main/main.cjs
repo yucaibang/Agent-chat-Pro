@@ -7,10 +7,11 @@ const os = require("os");
 const { randomUUID } = require("crypto");
 const { spawn, spawnSync } = require("child_process"); // v3.16.1 print:detect 调 reg/tasklist；v3.44.0 updater 静默装
 const { clearModelAdminPassword, getConnection, getSettings, getAtomcodeToken, getSshConnection, getCloudAiConfig, sameSshTarget, saveSettings, setModelAdminPassword, switchSshProfile, trustHostFingerprint, verifyModelAdminPassword, ensureAgentBridgeToken, getAgentBridgeConversationId, setAgentBridgeConversationId, setAgentBridgeConfig } = require("./settings.cjs");
-const { connect, connectWithRetry, createRemoteFile, downloadRemoteFile, ensureDeviceControlKey, exec, finalizeDeviceControl, getAgentSdkBridgeStatus, getClaudeModelStatus, installAgentSdkBridge, listRemoteDir, markDeviceControlDisabled, readDeviceControlIpTrack, readRemoteFile, runClaude, statRemoteFile, uninstallAgentSdkBridge, updateClaudeAutoCompactWindow, updateClaudeModel, updateClaudeModelEntry, verifyConnection, writeRemoteFile } = require("./ssh.cjs");
+const { connect, connectWithRetry, createRemoteFile, deleteRemoteFile, downloadRemoteFile, ensureDeviceControlKey, exec, finalizeDeviceControl, getAgentSdkBridgeStatus, getClaudeModelStatus, installAgentSdkBridge, listRemoteDir, markDeviceControlDisabled, readDeviceControlIpTrack, readRemoteFile, renameRemoteFile, runClaude, statRemoteFile, uninstallAgentSdkBridge, updateClaudeAutoCompactWindow, updateClaudeModel, updateClaudeModelEntry, verifyConnection, writeRemoteFile } = require("./ssh.cjs");
 // v3.47.0 开发面板 IDE 编辑：文件树/原位读/原位写/新建（SSH=远端 SFTP；本机/云端=本机 fs）
+// v3.50.3（IDE 补账）增 delete/rename 两面（SSH=SFTP 删/改名；本机=fs.rm/rename）
 const { makeIdeToolkit } = require("./dev-ide.cjs");
-const ideToolkit = makeIdeToolkit({ ssh: { statRemoteFile, listRemoteDir, writeRemoteFile, readRemoteFile, createRemoteFile }, fs: fs.promises });
+const ideToolkit = makeIdeToolkit({ ssh: { statRemoteFile, listRemoteDir, writeRemoteFile, readRemoteFile, createRemoteFile, deleteRemoteFile, renameRemoteFile }, fs: fs.promises });
 const { copyLocalFile, getLocalClaudeModelStatus, readLocalFile, runLocalClaude, updateLocalAutoCompactWindow, updateLocalClaudeModel, updateLocalClaudeModelEntry, validatedWorkingDirectory: validatedLocalWorkdir, verifyLocalConnection } = require("./local.cjs");
 const { runAtomCodeChat, verifyAtomCodeConnection } = require("./daemon-chat.cjs");
 // v3.48.0：本机 Agent 一键检测（claude/atomcode daemon 自发现/常见自定义 CLI）——检测到后渲染层「选它」即自动切引擎填配置
@@ -1197,6 +1198,7 @@ app.whenReady().then(async () => {
       config,
       mode,
       rel: String(payload?.rel || ""),
+      to: String(payload?.to || ""), // v3.50.3（IDE 补账）：renameFile 目标路径（同 rel 域）
       content: payload?.content ?? "",
       onUnknownHost: (fingerprint) => trustHost(config, fingerprint),
       onLog: writeLog
@@ -1208,6 +1210,9 @@ app.whenReady().then(async () => {
   ipcMain.handle("dev-ide:read", handleIde("read"));
   ipcMain.handle("dev-ide:write", handleIde("write"));
   ipcMain.handle("dev-ide:create", handleIde("create"));
+  // v3.50.3（IDE 补账）：删除/重命名文件（树行操作钮）
+  ipcMain.handle("dev-ide:delete", handleIde("deleteFile"));
+  ipcMain.handle("dev-ide:rename", handleIde("renameFile"));
 
   ipcMain.handle("file:preview", async (_event, file) => {
     const mimeType = previewMime(file?.name);

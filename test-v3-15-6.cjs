@@ -97,7 +97,12 @@ async function runTests() {
     assert.ok(submitBlock.includes("else sendMessage();"), "非本对话任务应分派到发送路径");
   });
   await test("Esc 仅停止当前查看对话的任务（不误停后台任务）", () => {
-    const escBlock = rendererSrc.split('if (event.key === "Escape") {')[1].split("});")[0];
+    // v3.50.3（IDE 补账）牵动：renderer.js 新增 IDE 行内改名 Escape 块插队——按 split 索引
+    // [1] 取块会被抢位，改为按「任务归属分派」特征（stopActiveMessage）定位目标块。
+    const escBlock = rendererSrc.split('if (event.key === "Escape") {').slice(1)
+      .map((part) => part.split("});")[0])
+      .find((block) => block.includes("stopActiveMessage();"));
+    assert.ok(escBlock, "Esc 分派块应在档");
     assert.ok(escBlock.includes('if (activeId && streamingConversationId === conversationId)'), "Esc 未按任务归属分派");
     assert.ok(escBlock.includes("stopActiveMessage();"), "Esc 停止路径丢失");
   });

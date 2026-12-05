@@ -42,6 +42,7 @@ const OBFUSCATE_FILES = {
   // 🔵 渲染进程 — 轻量混淆
   light: [
     "renderer/renderer.js",
+    "renderer/ide-highlight.cjs", // v3.50.3（IDE 补账）语法高亮 tokenizer——渲染层新文件必登记（不进 byte 码，浏览器 script 加载仍可达）
   ],
 
   // 🟠 主进程 — 中等混淆

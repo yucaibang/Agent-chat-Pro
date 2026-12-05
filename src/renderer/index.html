@@ -6,6 +6,7 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: blob:; connect-src 'self'" />
     <title>Agent Chat Pro</title>
     <link rel="stylesheet" href="styles.css" />
+    <script defer src="ide-highlight.cjs"></script><!-- v3.50.3（IDE 补账）：高亮 tokenizer 先行挂 window.IdeHighlight -->
     <script defer src="renderer.js"></script>
   </head>
   <body>
@@ -1189,7 +1190,11 @@
         </div>
         <div class="ide-editor-body">
           <div class="ide-gutter" id="ide-gutter" aria-hidden="true"></div>
-          <textarea class="ide-editor" id="ide-editor" spellcheck="false" wrap="off"></textarea>
+          <!-- v3.50.3（IDE 补账）：pre 覆盖层语法高亮——textarea 文字透明、pre 精确同参铺底、指针事件穿透 -->
+          <div class="ide-editor-wrap">
+            <pre class="ide-hl" id="ide-hl" aria-hidden="true"></pre>
+            <textarea class="ide-editor" id="ide-editor" spellcheck="false" wrap="off"></textarea>
+          </div>
         </div>
         <div class="ide-status" id="ide-status">就绪</div>
       </div>

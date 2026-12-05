@@ -2,6 +2,7 @@
 
 // ─────────────────────────────────────────────────────────────────────────────
 // v3.47.0 开发面板 IDE 编辑：文件浏览 / 原位读 / 原位写 / 新建文件
+// v3.50.3（IDE 补账）增：删除文件 / 重命名·移动文件 / 新建文件父目录自动补链
 //
 // 空间路由（与 AI 的执行空间同一目录世界）：
 //   SSH 模式  = 远端主机工作目录（config.workingDirectory，SFTP 原位读写——AI 在那台机器
@@ -14,9 +15,11 @@
 //   resolveInsideWorkdirPosix 同族）、本机用本地护栏（assertInsideLocal）；.. 逃逸、绝对
 //   路径、\0 一律拒绝；单文件编辑上限 IDE_MAX_FILE_BYTES；非 UTF-8 文本拒编辑（二进制
 //   如实提示）；目录清单单次最多 IDE_DIR_MAX 条（超限如实标 truncated）。
+//   删除/重命名只对文件开放（目录拒——防误删/误挪整棵树；目录操作请用 AI 工具链）。
 //
 // 注入式（可测）：SSH 面（statRemoteFile/listRemoteDir/writeRemoteFile/readRemoteFile/
-//   createRemoteFile）与 fs 面由 main.cjs 注入；守门 A 组以假 SSH/假 fs 真跑护栏与路由。
+//   createRemoteFile/deleteRemoteFile/renameRemoteFile）与 fs 面由 main.cjs 注入；
+//   守门 A 组以假 SSH/假 fs 真跑护栏与路由。
 // ─────────────────────────────────────────────────────────────────────────────
 
 const path = require("path");
@@ -137,8 +140,22 @@ function makeSshIde(deps) {
     },
     async create({ config, rel, onUnknownHost, onLog }) {
       const abs = assertInsidePosix(config.workingDirectory, rel);
+      // v3.50.3：父目录补链在 ssh.cjs createRemoteFile 内实现（mkdirSftpParents 前置），这里透传
       await ssh.createRemoteFile(config, abs, onUnknownHost, onLog);
       return { size: 0 };
+    },
+    // v3.50.3（IDE 补账）：删除文件——目录拒/不存在文案在 ssh.cjs 层统一
+    async deleteFile({ config, rel, onUnknownHost, onLog }) {
+      const abs = assertInsidePosix(config.workingDirectory, rel);
+      await ssh.deleteRemoteFile(config, abs, onUnknownHost, onLog);
+      return { abs };
+    },
+    // v3.50.3（IDE 补账）：重命名/移动文件——to 也走工作目录护栏（rel 域内）
+    async renameFile({ config, rel, to, onUnknownHost, onLog }) {
+      const abs = assertInsidePosix(config.workingDirectory, rel);
+      const absTo = assertInsidePosix(config.workingDirectory, to);
+      await ssh.renameRemoteFile(config, abs, absTo, onUnknownHost, onLog);
+      return { abs, absTo };
     }
   };
 }
@@ -201,6 +218,9 @@ function makeLocalIde(deps) {
     },
     async create({ config, rel }) {
       const abs = assertInsideLocal(config.workingDirectory, rel);
+      // v3.50.3（IDE 补账）：新建前父目录自动补链（recursive 对已存在父级不炸）——
+      // 树上在不存在子目录里新建（如 a/b/c/new.txt）不再要求先手动建目录。
+      await fs.mkdir(path.dirname(abs), { recursive: true });
       try {
         await fs.writeFile(abs, Buffer.alloc(0), { flag: "wx" }); // 存在即拒
       } catch (error) {
@@ -208,6 +228,48 @@ function makeLocalIde(deps) {
         throw error;
       }
       return { size: 0 };
+    },
+    // v3.50.3（IDE 补账）：删除文件——先 stat 分型（不存在/目录/正常），再 force rm
+    async deleteFile({ config, rel }) {
+      const abs = assertInsideLocal(config.workingDirectory, rel);
+      let stat;
+      try {
+        stat = await fs.stat(abs);
+      } catch (error) {
+        if (error && (error.code === "ENOENT" || error.code === "ENOTDIR")) throw new Error("文件不存在或已被删除。");
+        throw error;
+      }
+      if (stat.isDirectory()) throw new Error("这是目录，删除暂只支持文件（目录请先用 AI 的 rm 命令清理）。");
+      await fs.rm(abs, { force: true }); // stat 后竞态消失也吞掉，不给用户二次报错
+      return { abs };
+    },
+    // v3.50.3（IDE 补账）：重命名/移动文件——目录拒+目标存在拒+目标父链先补
+    async renameFile({ config, rel, to }) {
+      const abs = assertInsideLocal(config.workingDirectory, rel);
+      const absTo = assertInsideLocal(config.workingDirectory, to);
+      if (abs === absTo) throw new Error("新路径与原路径相同。");
+      let stat;
+      try {
+        stat = await fs.stat(abs);
+      } catch (error) {
+        if (error && (error.code === "ENOENT" || error.code === "ENOTDIR")) throw new Error("原文件不存在或已被删除。");
+        throw error;
+      }
+      if (stat.isDirectory()) throw new Error("这是目录，重命名暂只支持文件（目录请先用 AI 命令改名）。");
+      try {
+        await fs.access(absTo);
+        throw new Error("目标路径已存在文件或目录。"); // 目标已在 → 拒（不用 rename 覆盖语义，防误覆盖）
+      } catch (error) {
+        if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error; // access 成功/其它错误都上抛
+      }
+      await fs.mkdir(path.dirname(absTo), { recursive: true });
+      try {
+        await fs.rename(abs, absTo);
+      } catch (error) {
+        if (error.code === "EPERM" || error.code === "EACCES") throw new Error("重命名失败：目标位置不可写或文件被占用。");
+        throw error;
+      }
+      return { abs, absTo };
     }
   };
 }
@@ -221,7 +283,9 @@ function makeIdeToolkit(deps) {
     list: (payload) => pick(payload).list(payload),
     read: (payload) => pick(payload).read(payload),
     write: (payload) => pick(payload).write(payload),
-    create: (payload) => pick(payload).create(payload)
+    create: (payload) => pick(payload).create(payload),
+    deleteFile: (payload) => pick(payload).deleteFile(payload), // v3.50.3（IDE 补账）
+    renameFile: (payload) => pick(payload).renameFile(payload) // v3.50.3（IDE 补账）
   };
 }
 

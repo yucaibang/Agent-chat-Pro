@@ -218,6 +218,9 @@ contextBridge.exposeInMainWorld("agentChatPro", {
   devIdeRead: (payload) => ipcRenderer.invoke("dev-ide:read", payload),
   devIdeWrite: (payload) => ipcRenderer.invoke("dev-ide:write", payload),
   devIdeCreate: (payload) => ipcRenderer.invoke("dev-ide:create", payload),
+  // ── v3.50.3（IDE 补账）删除/重命名文件（树行操作钮；目录一律拒） ──
+  devIdeDelete: (payload) => ipcRenderer.invoke("dev-ide:delete", payload),
+  devIdeRename: (payload) => ipcRenderer.invoke("dev-ide:rename", payload),
   // ── 打印联动（v3.16.1，Agent print 生态闭环）──
   printDetect: () => ipcRenderer.invoke("print:detect"),
   printSend: (file) => ipcRenderer.invoke("print:send", file),

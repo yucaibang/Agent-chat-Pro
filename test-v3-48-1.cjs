@@ -110,6 +110,11 @@ function makeFakeSftp(opts = {}) {
       stream.end = () => { if (!failed) setImmediate(() => stream.emit("close")); };
       return stream;
     },
+    // v3.50.3（IDE 补账）牵动：createRemoteFile 前置 mkdirSftpParents（逐级父链补）——缺桩炸 TypeError
+    mkdir(target, cb) {
+      ops.push(["mkdir", target]);
+      setImmediate(() => cb(null));
+    },
     unlink(target, cb) {
       ops.push(["unlink", target]);
       files.delete(target); // 真.unlink 语义：删表（后续 rename 对该目标不再判已存在拒）
@@ -179,7 +184,9 @@ function makeLocalFs(opts = {}) {
       if (opts.failWrite && opts.failWrite.has(target)) throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
     },
     rename: async (from, to) => { ops.push(["rename", from, to]); if (opts.failRename) throw Object.assign(new Error("rename denied"), { code: "EPERM" }); },
-    rm: async (target) => { ops.push(["rm", target]); }
+    rm: async (target) => { ops.push(["rm", target]); },
+    // v3.50.3（IDE 补账）牵动：本地 create 前置「父目录 recursive 补链」——缺桩=TypeError 冒充语义错误
+    mkdir: async (target, options) => { ops.push(["mkdir", target, Boolean(options?.recursive)]); }
   };
 }
 
@@ -658,7 +665,8 @@ async function runAnchorTests() {
   });
 
   await test("B5. 接线面不退：main.cjs IDE 解构行 / 混淆名单三件在册", () => {
-    assert.ok(mainSrc.includes("createRemoteFile, downloadRemoteFile"), "main.cjs IDE 解构行应保留（test-v3-47-0 B2 锚兼容）");
+    // v3.50.3（IDE 补账）滚更：deleteRemoteFile 插入 createRemoteFile 与 downloadRemoteFile 之间，锚同步
+    assert.ok(mainSrc.includes("createRemoteFile, deleteRemoteFile, downloadRemoteFile"), "main.cjs IDE 解构行应保留（test-v3-47-0 B2 锚兼容）");
     assert.ok(mainSrc.includes("dev-ide.cjs"), "main.cjs 应接 dev-ide");
     assert.ok(mainSrc.includes("agent-detect.cjs"), "main.cjs 应接 agent-detect");
     for (const item of ["\"main/dev-ide.cjs\"", "\"main/agent-detect.cjs\"", "\"main/ssh.cjs\""]) {

@@ -1272,6 +1272,29 @@ function ideBuildRows(rel, depth) {
       size.textContent = ideFormatSize(entry.size);
       row.append(size);
     }
+    // v3.50.3（IDE 补账）：文件行操作钮（hover 显形）——目录不产钮（删除/改名只对文件开放）
+    if (entry.type === "file") {
+      const renameBtn = document.createElement("button");
+      renameBtn.type = "button";
+      renameBtn.className = "tree-act";
+      renameBtn.textContent = "✏️";
+      renameBtn.title = "重命名/移动文件";
+      if (!entry.size) renameBtn.style.marginLeft = "auto"; // 无 size 时承担推右
+      renameBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        ideStartInlineRename(row, labelName, childRel);
+      });
+      const deleteBtn = document.createElement("button");
+      deleteBtn.type = "button";
+      deleteBtn.className = "tree-act";
+      deleteBtn.textContent = "🗑";
+      deleteBtn.title = "删除文件";
+      deleteBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        void ideDeleteFile(childRel);
+      });
+      row.append(renameBtn, deleteBtn);
+    }
     row.addEventListener("click", async () => {
       if (entry.type === "dir") {
         if (ideState.expanded.has(childRel)) {
@@ -1320,6 +1343,37 @@ function ideRenderGutter(content, editor) {
   if (editor) gutter.scrollTop = editor.scrollTop;
 }
 
+// ── v3.50.3（IDE 补账）：pre 覆盖层语法高亮 ──
+// pre#ide-hl 铺底 + textarea 文字透明/光标可见；每次内容或 rel 变化重漆。
+// innerHTML 的内容全部来自 ideHighlightToHtml（token 文本先 escapeHtml，标签只产自
+// 固定白名单 span 模板）——无任何未转义原文本进入 DOM 的向量。
+// 滚动同步与 gutter 同型：textarea 是滚动主（scroll 事件把 scrollTop/Left 复制给 pre）。
+function idePaintHighlight(tab, force) {
+  const pre = document.querySelector("#ide-hl");
+  const editor = document.querySelector("#ide-editor");
+  if (!pre || !tab) return;
+  const content = String(tab.content || "");
+  const hl = window.IdeHighlight;
+  if (!force && tab.hlSource === content && tab.hlRel === tab.rel) return; // 未变跳过（防抖兜底）
+  tab.hlSource = content;
+  tab.hlRel = tab.rel;
+  if (hl && typeof hl.ideHighlightToHtml === "function") {
+    pre.innerHTML = hl.ideHighlightToHtml(tab.rel, content);
+  } else {
+    pre.textContent = content; // 高亮器缺席（异常场景）降级为纯文本铺底，编辑不受影响
+  }
+  if (editor) {
+    pre.scrollTop = editor.scrollTop;
+    pre.scrollLeft = editor.scrollLeft;
+  }
+}
+
+let ideHlTimer = 0;
+function ideQueueHighlight(tab) {
+  clearTimeout(ideHlTimer);
+  ideHlTimer = setTimeout(() => idePaintHighlight(tab), 60); // 连续输入 60ms 防抖重漆
+}
+
 function ideRenderTabs() {
   const side = document.querySelector("#ide-tabs");
   if (!side) return;
@@ -1360,7 +1414,9 @@ function ideActivate(index) {
   const editor = document.querySelector("#ide-editor");
   editor.value = tab.content;
   editor.scrollTop = 0;
+  editor.scrollLeft = 0;
   ideRenderGutter(tab.content, editor);
+  idePaintHighlight(tab, true); // v3.50.3：切页签即时重漆（rel 变了必须 force 跳过缓存短路的空窗）
   const title = document.querySelector("#ide-title");
   if (title) title.textContent = ideTitleOf(tab);
   const meta = document.querySelector("#ide-meta");
@@ -1463,6 +1519,115 @@ async function ideCreateFile() {
   }
 }
 
+// ── v3.50.3（IDE 补账）：文件删除 / 重命名·移动（树上文件行操作钮发起）──
+// 目录只在树上开放删除/改名（主进程 dev-ide 双面目录一律拒）；页签联动：
+// 删除=同名页签静默收掉（文件已不存在，脏内容无可留）；改名=页签 rel 同步。
+
+/** 树头提示（复用 renderDevTreeMessage，2.5s 恢复正常树视图） */
+function ideTreeToast(text) {
+  renderDevTreeMessage(text);
+  clearTimeout(ideTreeToast.timer);
+  ideTreeToast.timer = setTimeout(() => renderDevTree(), 2500);
+}
+
+function ideParentRelOf(rel) {
+  return rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
+}
+
+async function ideDeleteFile(rel) {
+  if (!window.confirm(`删除文件「${rel}」？此操作不可撤销。`)) return;
+  try {
+    await window.agentChatPro.devIdeDelete({ rel });
+    // 同名已开页签静默收掉（不弹 dirty 确认——磁盘上已无该文件，脏内容没有保存去向）
+    const idx = ideState.tabs.findIndex((tab) => tab.rel === rel);
+    if (idx > -1) {
+      ideState.tabs.splice(idx, 1);
+      if (ideState.active === idx) {
+        const next = Math.min(idx, ideState.tabs.length - 1);
+        ideState.active = -1; // 先归位，让 ideActivate 走全量重置
+        if (next > -1) ideActivate(next);
+        else ideCloseDialogForced();
+      } else if (ideState.active > idx) {
+        ideState.active -= 1;
+      }
+      ideRenderTabs();
+    }
+    await ideLoadDir(ideParentRelOf(rel));
+    ideTreeToast(`已删除 ${rel}`);
+  } catch (error) {
+    ideTreeToast(`删除失败：${error?.message || error}`);
+  }
+}
+
+function ideStartInlineRename(row, labelName, rel) {
+  if (row.querySelector(".tree-rename")) return; // 已在改名中
+  const parentRel = ideParentRelOf(rel);
+  const oldName = rel.slice(rel.lastIndexOf("/") + 1);
+  const input = document.createElement("input");
+  input.className = "tree-rename";
+  input.value = oldName;
+  input.spellcheck = false;
+  input.title = "Enter 确认 · Esc 取消（可直接输 a/b.txt 移动到子目录）";
+  labelName.replaceWith(input);
+  input.focus();
+  input.select();
+  let settled = false;
+  const finish = () => { // 回滚：重画树（label 还原）
+    if (settled) return;
+    settled = true;
+    renderDevTree();
+  };
+  input.addEventListener("click", (event) => event.stopPropagation()); // 防触发行 click（打开文件）
+  input.addEventListener("keydown", (event) => {
+    event.stopPropagation();
+    if (event.key === "Escape") {
+      event.preventDefault();
+      finish();
+      return;
+    }
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    const newName = String(input.value || "").trim().replace(/\\/g, "/");
+    if (!newName || newName === oldName) {
+      finish();
+      return;
+    }
+    const to = parentRel ? `${parentRel}/${newName}` : newName;
+    settled = true; // 走确认流程：不再由 blur/Escape 回滚
+    void ideConfirmRename(rel, to, parentRel);
+  });
+  input.addEventListener("blur", () => finish());
+}
+
+async function ideConfirmRename(rel, to, parentRel) {
+  try {
+    await window.agentChatPro.devIdeRename({ rel, to });
+    // 已开页签 rel 同步（改名后脏页签继续有效；active 标题随 ideTitleOf 即时更新）
+    ideState.tabs.forEach((tab) => {
+      if (tab.rel === rel) tab.rel = to;
+    });
+    const active = ideState.tabs[ideState.active];
+    if (active) {
+      const title = document.querySelector("#ide-title");
+      if (title) title.textContent = ideTitleOf(active);
+    }
+    ideRenderTabs();
+    await ideLoadDir(parentRel);
+    // 移动到子目录：目标父目录也刷新并顺手展开
+    const toParent = ideParentRelOf(to);
+    if (toParent && toParent !== parentRel) {
+      ideState.expanded.add(toParent);
+      await ideLoadDir(toParent);
+    }
+    // 目标文件若有已开页签同名（理论上主进程已拒，防御性再清一次缓存短路即可）
+    const tab = ideState.tabs[ideState.active];
+    if (tab) tab.hlRel = ""; // 强制下次重漆（rel 变了）
+  } catch (error) {
+    renderDevTree();
+    ideTreeToast(`重命名失败：${error?.message || error}`);
+  }
+}
+
 document.querySelector("#dev-tab-activity-toggle")?.addEventListener("click", () => ideSwitchPanelTab("activity"));
 document.querySelector("#dev-tab-files-toggle")?.addEventListener("click", () => ideSwitchPanelTab("files"));
 document.querySelector("#dev-files-refresh")?.addEventListener("click", async () => {
@@ -1496,6 +1661,12 @@ const ideEditorEl = document.querySelector("#ide-editor");
 ideEditorEl?.addEventListener("scroll", () => {
   const gutter = document.querySelector("#ide-gutter");
   if (gutter) gutter.scrollTop = ideEditorEl.scrollTop;
+  // v3.50.3：pre 覆盖层随 textarea 滚动（textarea 是滚动主，pre 指针穿透零事件）
+  const hl = document.querySelector("#ide-hl");
+  if (hl) {
+    hl.scrollTop = ideEditorEl.scrollTop;
+    hl.scrollLeft = ideEditorEl.scrollLeft;
+  }
 });
 ideEditorEl?.addEventListener("input", () => {
   const tab = ideState.tabs[ideState.active];
@@ -1512,6 +1683,7 @@ ideEditorEl?.addEventListener("input", () => {
   const title = document.querySelector("#ide-title");
   if (title) title.textContent = ideTitleOf(tab);
   ideRenderStatus(tab, "");
+  ideQueueHighlight(tab); // v3.50.3：60ms 防抖重漆（内容变了缓存失效）
 });
 ideEditorEl?.addEventListener("keydown", (event) => {
   if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && String(event.key).toLowerCase() === "s") {

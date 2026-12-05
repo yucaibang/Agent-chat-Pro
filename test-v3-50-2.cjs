@@ -179,13 +179,19 @@ check("E-2 行为真跑：不同名正常创建；落库名截 60；截断后再
 
 console.log("── ⑤ 版本与文档对账 ──");
 
-check("V-1 package.json = 3.50.2", () => {
-  assert.strictEqual(require("./package.json").version, "3.50.2");
+check("V-1 package.json ≥ 3.50.2（v3.50.3 起按 test-v3-47-0 C1 先例放宽不写死——版本写死锚每轮滚更必牵动）", () => {
+  const [major, minor, patch] = String(require("./package.json").version).split(".").map(Number);
+  assert.ok(major > 3 || (major === 3 && (minor > 50 || (minor === 50 && patch >= 2))), `应 ≥3.50.2（实=${major}.${minor}.${patch}）`);
 });
 
-check("V-2 README 测试徽章随测试文件数更新（76→77）", () => {
+check("V-2 README 版本徽章 ≥3.50.2 且测试徽章随文件数滚动（77→78+）", () => {
   const readme = sourceOf("README.md");
-  assert.ok(readme.includes("tests-77%20files%20green"), "README badge 应为 77 files");
+  const versionMatch = readme.match(/version-(\d+\.\d+\.\d+)-blue/);
+  assert.ok(versionMatch, "README 版本徽章应在档");
+  const [major, minor, patch] = versionMatch[1].split(".").map(Number);
+  assert.ok(major > 3 || (major === 3 && (minor > 50 || (minor === 50 && patch >= 2))), `版本徽章应 ≥3.50.2（实=${versionMatch[1]}）`);
+  const testsMatch = readme.match(/tests-(\d+)%20files%20green/);
+  assert.ok(testsMatch && Number(testsMatch[1]) >= 77, `测试徽章应 ≥77 files（实=${testsMatch ? testsMatch[1] : "缺失"}）`);
 });
 
 // 异步行为真跑（collectCandidateFiles 走 fs.promises）在尾部串行收口，同步 check 上面已逐项结算

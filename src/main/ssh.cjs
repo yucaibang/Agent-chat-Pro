@@ -1303,6 +1303,41 @@ async function writeRemoteFile(config, remotePath, data, onUnknownHost, onLog) {
   return payload.length;
 }
 
+/** v3.50.3（IDE 补账）：父目录逐级序列（纯函数，浅→深）——SFTP 无 recursive mkdir。
+ *  从目标文件的 dirname 向上收集到根（/）为止（不含 /）；调用方从浅到深逐级 mkdir，已存在跳过。
+ *  工作目录必然存在（路径已先过 assertInsidePosix），所以最深也只建到工作目录之下的缺级。 */
+function sftpParentDirs(remotePath) {
+  const dirs = [];
+  let dir;
+  try { dir = path.posix.dirname(String(remotePath || "")); } catch { return dirs; }
+  for (let depth = 0; depth < 30 && dir && dir !== "/" && dir !== "."; depth += 1) {
+    dirs.unshift(dir); // 浅→深
+    const parent = path.posix.dirname(dir);
+    if (parent === dir) break; // dirname 不再变=到根（防死循环保险层）
+    dir = parent;
+  }
+  return dirs;
+}
+
+/** v3.50.3（IDE 补账）：逐级确保远端父目录存在——不存在才 mkdir，已存在跳过；
+ *  mkdir 的「已存在」竞态（他人并发建）复核 stat 在则忽略，其余错误如实上抛。 */
+async function mkdirSftpParents(sftp, remotePath) {
+  const dirs = sftpParentDirs(remotePath);
+  for (const target of dirs) {
+    try {
+      await sftpStat(sftp, target);
+      continue; // 已存在 → 跳过
+    } catch (error) {
+      if (!isSshResourceMissing(error)) throw error; // 非「不存在」异常如实上抛
+    }
+    try {
+      await new Promise((resolve, reject) => sftp.mkdir(target, (error) => error ? reject(error) : resolve()));
+    } catch (error) {
+      try { await sftpStat(sftp, target); continue; } catch { throw error; } // 竞态：复核在则忽略
+    }
+  }
+}
+
 async function createRemoteFile(config, remotePath, onUnknownHost, onLog) {
   if (!isSafeRemotePath(remotePath)) throw new Error("远程文件路径无效。");
   const client = await connectWithRetry(config, onUnknownHost, onLog);
@@ -1318,10 +1353,60 @@ async function createRemoteFile(config, remotePath, onUnknownHost, onLog) {
       } catch (error) {
         if (!isSshResourceMissing(error)) throw error;
       }
+      // v3.50.3（IDE 补账）：先建父目录链再写文件（与本地 create 的 recursive mkdir 同语义）
+      await mkdirSftpParents(sftp, remotePath);
       await writeSftp(sftp, remotePath, Buffer.alloc(0));
     } finally { closeSftp(sftp); }
   } finally { client.end(); }
   return remotePath;
+}
+
+/** v3.50.3（IDE 补账）：删除远端文件（树行 🗑）——目录拒（防误删整棵树；目录清理走 AI 工具链） */
+async function deleteRemoteFile(config, remotePath, onUnknownHost, onLog) {
+  if (!isSafeRemotePath(remotePath)) throw new Error("远程文件路径无效。");
+  const client = await connectWithRetry(config, onUnknownHost, onLog);
+  try {
+    const sftp = await openSftp(client);
+    try {
+      let stat;
+      try {
+        stat = await sftpStat(sftp, remotePath);
+      } catch (error) {
+        if (isSshResourceMissing(error)) throw new Error("文件不存在或已被删除。");
+        throw error;
+      }
+      if (stat.isDirectory && stat.isDirectory()) throw new Error("这是目录，删除暂只支持文件（目录请先用 AI 的 rm 命令清理）。");
+      await new Promise((resolve, reject) => sftp.unlink(remotePath, (error) => error ? reject(error) : resolve()));
+    } finally { closeSftp(sftp); }
+  } finally { client.end(); }
+  return remotePath;
+}
+
+/** v3.50.3（IDE 补账）：重命名/移动远端文件（树行 ✏️）——目录拒+目标已存在拒+目标父链先确保 */
+async function renameRemoteFile(config, from, to, onUnknownHost, onLog) {
+  if (!isSafeRemotePath(from) || !isSafeRemotePath(to)) throw new Error("远程路径无效。");
+  if (from === to) throw new Error("新路径与原路径相同。");
+  const client = await connectWithRetry(config, onUnknownHost, onLog);
+  try {
+    const sftp = await openSftp(client);
+    try {
+      let fromStat;
+      try {
+        fromStat = await sftpStat(sftp, from);
+      } catch (error) {
+        if (isSshResourceMissing(error)) throw new Error("原文件不存在或已被删除。");
+        throw error;
+      }
+      if (fromStat.isDirectory && fromStat.isDirectory()) throw new Error("这是目录，重命名暂只支持文件（目录请先用 AI 命令改名）。");
+      let toStat = null;
+      try { toStat = await sftpStat(sftp, to); }
+      catch (error) { if (!isSshResourceMissing(error)) throw error; }
+      if (toStat) throw new Error("目标路径已存在文件或目录。");
+      await mkdirSftpParents(sftp, to); // 目标新父目录（重命名/移动到不存在子目录）先补链
+      await renameSftpReplace(sftp, from, to);
+    } finally { closeSftp(sftp); }
+  } finally { client.end(); }
+  return to;
 }
 
 async function listRemoteDir(config, remotePath, onUnknownHost, onLog) {
@@ -1429,4 +1514,4 @@ function cleanError(value) {
   return value.replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, "").trim();
 }
 
-module.exports = { buildAttachmentNote, buildDeviceConnectScript, connect, cleanupRemoteAttachments, connectWithRetry, createRemoteFile, downloadRemoteFile, ensureDeviceControlKey, exec, finalizeDeviceControl, getAgentSdkBridgeStatus, getClaudeModelStatus, handleToolPayload, installAgentSdkBridge, isSshResourceMissing, listRemoteDir, loadDeviceTemplate, markDeviceControlDisabled, mimeFromPath, readDeviceControlIpTrack, readRemoteFile, runClaude, safeRemoteFileName, shellQuote, statRemoteFile, uninstallAgentSdkBridge, updateClaudeAutoCompactWindow, updateClaudeModel, updateClaudeModelEntry, verifyConnection, withTimeout, writeRemoteFile, writeSftp };
+module.exports = { buildAttachmentNote, buildDeviceConnectScript, connect, cleanupRemoteAttachments, connectWithRetry, createRemoteFile, deleteRemoteFile, downloadRemoteFile, ensureDeviceControlKey, exec, finalizeDeviceControl, getAgentSdkBridgeStatus, getClaudeModelStatus, handleToolPayload, installAgentSdkBridge, isSshResourceMissing, listRemoteDir, loadDeviceTemplate, markDeviceControlDisabled, mimeFromPath, mkdirSftpParents, readDeviceControlIpTrack, readRemoteFile, renameRemoteFile, runClaude, safeRemoteFileName, sftpParentDirs, shellQuote, statRemoteFile, uninstallAgentSdkBridge, updateClaudeAutoCompactWindow, updateClaudeModel, updateClaudeModelEntry, verifyConnection, withTimeout, writeRemoteFile, writeSftp };

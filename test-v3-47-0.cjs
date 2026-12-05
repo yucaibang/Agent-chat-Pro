@@ -137,6 +137,11 @@ function makeFakeFs(opts = {}) {
         throw error;
       }
     },
+    // v3.50.3（IDE 补账）牵动：本地 create 前置「父目录 recursive 补链」——装置补 mkdir 桩
+    mkdir: async (target, options) => {
+      calls.push(["mkdir", target, Boolean(options?.recursive)]);
+      return undefined;
+    },
     // v3.48.1 事务写滚更：本地保存改「临时件→改名替换」——rename/rm 进装置（缺=not a function）
     rename: async (from, to) => {
       calls.push(["rename", from, to]);
