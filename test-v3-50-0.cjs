@@ -324,6 +324,23 @@ check("BYTECODE 派生集=medium 全量减豁免（防破解扩面在位）", ()
   }
 });
 
+check("loader 桥回退寻径按目录深度（v3.50.1 装机启动炸修复守门）", () => {
+  const tpl = fs.readFileSync(path.resolve(__dirname, "scripts/loader-templates.cjs"), "utf8");
+  if (!tpl.includes("fallbackRef")) throw new Error("模板未接 fallbackRef 参数");
+  if (/require\("\.\/bytecode-fallback\.cjs"\)/.test(tpl)) throw new Error("模板仍写死 ./ 寻径（子目录桥会 MODULE_NOT_FOUND）");
+  const pipeline = fs.readFileSync(path.resolve(__dirname, "scripts/build-pipeline.cjs"), "utf8");
+  if (!pipeline.includes("path.posix.relative(path.posix.dirname")) throw new Error("build-pipeline 未按目录深度算回退相对路径");
+  // 行为级：仿照构建期逻辑验证 modes/ 两层深模块的桥形态
+  const { fallbackLoaderTemplate } = require("./scripts/loader-templates.cjs");
+  for (const [depth, file] of [[0, "src/main/ssh.cjs"], [1, "src/main/modes/mode-params.cjs"], [2, "src/main/modules/foundation/signal-contract/signal-chain.cjs"]]) {
+    let ref = path.posix.relative(path.posix.dirname(file), "src/main/bytecode-fallback.cjs");
+    if (!ref.startsWith(".")) ref = `./${ref}`;
+    const loader = fallbackLoaderTemplate(path.basename(file), ref);
+    const expected = `${"../".repeat(depth)}bytecode-fallback.cjs`;
+    if (!loader.includes(`require("${expected}"))`) throw new Error(`${file} 桥应 require("${expected}")`);
+  }
+});
+
 (process.argv[1] === __filename ? (async () => {
   console.log(`\n通过 ${passed} / 失败 ${failed}`);
   if (failed > 0) {

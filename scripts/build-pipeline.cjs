@@ -295,7 +295,11 @@ async function step2_bytenode() {
     }
 
     // ③ 写 fallback loader 桥（有 .jsc → try/catch 双路径；无 → 纯 .enc）
-    const loader = hasJsc ? fallbackLoaderTemplate(basename) : encOnlyLoaderTemplate(basename);
+    // v3.50.1：bytecode-fallback.cjs 在 src/main/ 根——子目录模块（modes/…）的桥按目录深度
+    // 生成相对寻径（relative 无 ./ 前缀时补齐，require 非 ./ 开头会被当包名）。
+    let fallbackRef = path.posix.relative(path.posix.dirname(file.replace(/\\/g, "/")), "src/main/bytecode-fallback.cjs");
+    if (!fallbackRef.startsWith(".")) fallbackRef = `./${fallbackRef}`;
+    const loader = hasJsc ? fallbackLoaderTemplate(basename, fallbackRef) : encOnlyLoaderTemplate(basename, fallbackRef);
     fs.writeFileSync(srcPath, loader);
     log("  📝", `loader 桥: ${basename}（${hasJsc ? ".jsc → 失败降级 .enc" : "仅 .enc"}）`);
   }
