@@ -759,6 +759,16 @@ function runClaude(config, message, sessionId, attachments = [], callbacks = {})
           callbacks.onStatus?.("stopped");
           continue;
         }
+        // v3.49.5 群聊桥修复⑤：桥端「result 已交付但 CLI 退场 exit≠0」的完成确认事件。
+        // 桥端发此事件后进程以 0 退出，本回合按成功收口（close(0) resolve）；事件本身
+        // 挂日志仅供排障回溯（对照 v3.49.4 修复④同教训：事件是否到达必须可回溯）。
+        if (item.value.type === "bridge_turn_complete_confirmed") {
+          callbacks.onLog?.("claude_bridge_turn_complete_confirmed", {
+            exitNote: String(item.value.exitNote || "").slice(0, 200),
+            receivedTextLength: responseText.length
+          });
+          continue;
+        }
         const text = textFromEvent(item.value);
         if (text) {
           responseText += text;

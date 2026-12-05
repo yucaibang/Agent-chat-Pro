@@ -2,9 +2,9 @@
 
 **Windows 上远程跑 Claude Code 的 GUI 客户端** —— SSH 到你的 NAS / 服务器，开箱即用；顺带把十家 AI 服务商装进同一个界面。
 
-[![Version](https://img.shields.io/badge/version-3.49.4-blue.svg)]()
+[![Version](https://img.shields.io/badge/version-3.49.5-blue.svg)]()
 [![Platform](https://img.shields.io/badge/platform-Windows-green.svg)]()
-[![Tests](https://img.shields.io/badge/tests-74%20files%20green-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/tests-75%20files%20green-brightgreen.svg)]()
 
 > **Agent Chat Pro** — A Windows desktop app that runs Claude Code on your own remote machines (NAS / server) over SSH, chats directly with 10+ AI providers, or drives local engines — all in one interface.
 >
