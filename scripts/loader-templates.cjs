@@ -16,7 +16,7 @@
 /**
  * v3.50.1 修复（装机启动即炸实录）：bytecode-fallback.cjs 在 src/main/ 根，而 BYTECODE_FILES
  * 扩面后子目录模块（modes/network/adapters/modules/...）的 loader 桥落在各自目录——旧模板写死
- * `require("./bytecode-fallback.cjs")` 会解析到子目录内 → MODULE_NOT_FOUND 启动即炸
+ * 「./ 寻径的回退 require」会解析到子目录内 → MODULE_NOT_FOUND 启动即炸
  * （报错栈实锤：mode-params.cjs / ssh.cjs，Cannot find module './bytecode-fallback.cjs'）。
  * 修复=第二参 fallbackRef 由 build-pipeline 构建期按模块目录深度算相对路径传入
  * （根文件="./bytecode-fallback.cjs"，modes/ 下="../bytecode-fallback.cjs"，以此类推）。
