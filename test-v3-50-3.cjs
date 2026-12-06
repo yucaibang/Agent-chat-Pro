@@ -343,10 +343,25 @@ check("D-6 obfuscate 档位锚：ide-highlight.cjs 进 light（不进 byte 码�
   assert.ok(!obfSrc.slice(mediumStart, mediumEnd).includes("ide-highlight"), "ide-highlight 不应进 medium（浏览器 script 加载需保持明文形态）");
 });
 
-check("D-7 版本滚动锚：package 3.50.3 + README badge 版本与 78 files", () => {
-  assert.strictEqual(pkg.version, "3.50.3", "package.json 应滚 3.50.3");
-  assert.ok(readme.includes("version-3.50.3"), "README 版本徽章应滚 3.50.3");
-  assert.ok(readme.includes("tests-78%20files%20green"), "README 测试徽章应滚 78 files");
+// v3.51.0 起 D-7 版本/badge 锚全动态化（v3.50.3 当年写死 3.50.3/78 已成 stale 期望）：
+// package 与 README 版本徽章向后兼容 ≥3.50.3（test-v3-49-3 semverGe 同款），files 数=守门件全量计数
+function semverGe(a, b) {
+  const pa = String(a).split(".").map(Number);
+  const pb = String(b).split(".").map(Number);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) > (pb[i] || 0)) return true;
+    if ((pa[i] || 0) < (pb[i] || 0)) return false;
+  }
+  return true;
+}
+
+check("D-7 版本滚动锚：package/README 徽章 ≥3.50.3 + files 数动态（v3.51.0 起向后兼容）", () => {
+  assert.ok(semverGe(pkg.version, "3.50.3"), `package.json version=${pkg.version} 应 ≥3.50.3（v3.51.0 起向后兼容锚）`);
+  const versionBadge = (readme.match(/version-(\d+\.\d+\.\d+)/) || [])[1];
+  assert.ok(versionBadge && semverGe(versionBadge, "3.50.3"), `README 版本徽章=${versionBadge || "缺"} 应 ≥3.50.3（v3.51.0 起向后兼容锚）`);
+  const files = fs.readdirSync(__dirname).filter((name) => /^test-.*\.cjs$/.test(name));
+  const badgeMatch = readme.match(/tests-(\d+)%20files%20green/);
+  assert.ok(badgeMatch && Number(badgeMatch[1]) === files.length, `README 测试徽章应=守门文件数（badge=${badgeMatch ? badgeMatch[1] : "缺"} files=${files.length}）`);
 });
 
 check("E-1 旧测试牵动：test-v3-47-0 makeFakeFs 补 mkdir 桩（本地 create 前置补链依赖）", () => {

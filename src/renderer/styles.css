@@ -513,10 +513,23 @@ header p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .file-actions button { border: 1px solid var(--border-file-action); border-radius: 6px; background: var(--bg-file-action); color: var(--text-secondary); padding: 5px 9px; font-size: 11px; }
 @keyframes blink { 50% { opacity: 0; } }
 
-.composer { flex: 0 0 auto; margin-top: auto; display: grid; grid-template-columns: 1fr auto auto auto auto; align-items: flex-end; gap: 8px; border: 1px solid var(--border-input); background: var(--bg-composer); border-radius: 15px; padding: 8px 9px 8px 14px; box-shadow: var(--shadow-composer); }
+/* v3.51.0 输入栏重排（用户拍板「参考图同款」）：composer 单行平铺改三行 grid——
+   row1=附件列表（hidden 时 auto=0 不占高）｜row2=输入框+圆形发送钮（发送独立右侧）｜
+   row3=胶囊操作行（＋行首 → 🎤听说 → 🧩技能 → 🛡模式，图标+文字药丸形态）。
+   不用 grid-template-areas：显式 areas 会把 attachment-list 的 auto-placement 挤进胶囊行空格；
+   改全显式 row/column 定位（attachment-list 保有 grid-column: 1 / -1 + 显式 row 1）。
+   每件 grid 定位与 DOM 顺序解耦，「＋行首」因此可行。 */
+.composer { flex: 0 0 auto; margin-top: auto; display: grid; grid-template-columns: auto auto auto auto minmax(0, 1fr) auto; grid-template-rows: auto auto auto; align-items: center; gap: 5px 8px; border: 1px solid var(--border-input); background: var(--bg-composer); border-radius: 15px; padding: 8px 9px 8px 14px; box-shadow: var(--shadow-composer); }
 .composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px #b7824f55, var(--shadow-composer); }
 .composer.busy textarea { color: var(--text-tertiary); }
-.attachment-list { grid-column: 1 / -1; display: flex; gap: 7px; flex-wrap: wrap; padding: 2px 0 4px; }
+.attachment-list { grid-row: 1; grid-column: 1 / -1; display: flex; gap: 7px; flex-wrap: wrap; padding: 2px 0 4px; }
+/* v3.51.0 三行定位声明区（每件显式 row+column；prompt 跨 col1-5+col5 弹性吸收，send 独占 col6） */
+.composer .prompt-wrap { grid-row: 2; grid-column: 1 / 6; }
+.composer #send { grid-row: 2; grid-column: 6; }
+.composer #attach { grid-row: 3; grid-column: 1; }
+.composer #voice { grid-row: 3; grid-column: 2; }
+.composer #skill-selector { grid-row: 3; grid-column: 3; }
+.composer #composer-mode-selector { grid-row: 3; grid-column: 4; }
 .attachment-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; color: var(--text-secondary); background: var(--bg-attachment-chip); border: 1px solid var(--border-attachment); border-radius: 7px; padding: 5px 7px 5px 9px; font-size: 12px; }
 .attachment-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attachment-chip button { color: var(--text-secondary); background: transparent; border: 0; font-size: 16px; line-height: 1; padding: 0; }
@@ -537,6 +550,16 @@ textarea::placeholder { color: var(--text-muted); }
 .composer-mode-item .composer-mode-item-name { font-weight: 600; }
 .composer-mode-item .composer-mode-item-desc { font-size: 11px; color: var(--text-muted); }
 .attach-button { background: var(--bg-hover); color: var(--text-secondary); font-size: 21px; line-height: 1; }
+/* ── v3.51.0 胶囊操作行（用户拍板「参考图同款」）：图标+文字药丸形态 ──
+   ① ＋行首（圆钮）；② 🎤听说 / 🧩技能 统一 32px 全圆角胶囊；
+   ③ 🛡 文字走 data-label + ::after attr() 渲染——renderer updateModeDisplay 保有
+   textContent 图标渲染权独占（v3.24.0 修复语义），按钮内 HTML 文字会被覆写清掉，
+   attr() 取属性不受影响；data-label 未填充时 content 空串=优雅降级为纯图标。 */
+.composer #voice, .composer #skill-trigger, .composer-mode-trigger { height: 32px; padding: 0 12px; border-radius: 16px; }
+.composer #attach { height: 34px; border-radius: 17px; }
+.composer #skill-trigger { font-size: 13px; min-width: 0; }
+.composer-mode-trigger { display: inline-flex; align-items: center; gap: 5px; font-size: 15px; }
+.composer-mode-trigger::after { content: attr(data-label); font-size: 12px; font-weight: 600; letter-spacing: .3px; white-space: nowrap; }
 /* ── v3.36.0 输入栏「听说」语音转文字（录音→云端转录→文字插入输入框），录音态红色脉动 ── */
 .voice-button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 36px; padding: 0 11px; border-radius: 10px; background: var(--bg-hover); color: var(--text-secondary); font-size: 12.5px; font-weight: 600; line-height: 1; white-space: nowrap; transition: background .15s, color .15s, opacity .15s; }
 .voice-button:hover { background: var(--bg-active); color: var(--text-primary); }
@@ -1464,7 +1487,7 @@ body.devpanel-absent .dev-panel, body.devpanel-absent .dev-rail { display: none 
 /* ── v3.40.0：群聊输入镜像层（指令关键词橙标）+ @ 成员浮层 ─────────────────────
    镜像层原理：textarea 文字透明（caret 照常可见），镜像 div 渲染同一文本的实体色+橙色指令词；
    几何参数（padding/字号行高/wrap）必须与 textarea 定义（L512）逐项一致才能逐字对齐 */
-.composer .prompt-wrap { position: relative; display: flex; min-width: 0; grid-column: 1; }
+.composer .prompt-wrap { position: relative; display: flex; min-width: 0; }   /* v3.51.0：旧 grid-column: 1 随三行重排移除（行/列定位统一收进上方三行定位声明区） */
 .composer .prompt-wrap textarea { width: 100%; }
 .composer .prompt-wrap textarea.mirror-on { color: transparent; caret-color: var(--text-primary); }
 .composer.busy .prompt-wrap textarea.mirror-on { caret-color: var(--text-tertiary); }

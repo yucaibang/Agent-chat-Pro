@@ -6616,6 +6616,9 @@ function updateModeDisplay(mode) {
   // 图标渲染权仍独占于此处（双写互踩不复发）；v3.24.1 徽标移除后图标/标题回归本函数渲染
   if (elements.composerModeTrigger) {
     elements.composerModeTrigger.textContent = mode.icon;
+    // v3.51.0 胶囊文字：textContent 覆写面独占图标（v3.24.0 语义），HTML 内文字会被清掉；
+    // 改走 dataset + CSS ::after attr(data-label) 渲染模式名，与图标渲染权不冲突
+    elements.composerModeTrigger.dataset.label = mode.name;
     elements.composerModeTrigger.title = `${mode.name}：${mode.description}`;
     elements.composerModeTrigger.className = `composer-mode-trigger ${mode.skipPermissions ? "automatic" : "safe"}`;
   }
