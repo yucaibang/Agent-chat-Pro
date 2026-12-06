@@ -523,9 +523,11 @@ header p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px #b7824f55, var(--shadow-composer); }
 .composer.busy textarea { color: var(--text-tertiary); }
 .attachment-list { grid-row: 1; grid-column: 1 / -1; display: flex; gap: 7px; flex-wrap: wrap; padding: 2px 0 4px; }
-/* v3.51.0 三行定位声明区（每件显式 row+column；prompt 跨 col1-5+col5 弹性吸收，send 独占 col6） */
-.composer .prompt-wrap { grid-row: 2; grid-column: 1 / 6; }
-.composer #send { grid-row: 2; grid-column: 6; }
+/* v3.51.0 三行定位声明区（每件显式 row+column；v3.51.3 用户令「发送钮挪入胶囊行但左右侧不变」——
+   prompt 输入框升全宽跨 col1-6（原 col5 弹性列并入），send 移 row3 最右端 col6（胶囊四件仍左段 col1-4，
+   col5 弹性空隙隔开=左右侧形态不变，发送大圆钮 36px 略高于 32px 胶囊=居中对齐视觉锚点） */
+.composer .prompt-wrap { grid-row: 2; grid-column: 1 / 7; }
+.composer #send { grid-row: 3; grid-column: 6; }
 .composer #attach { grid-row: 3; grid-column: 1; }
 .composer #voice { grid-row: 3; grid-column: 2; }
 .composer #skill-selector { grid-row: 3; grid-column: 3; }

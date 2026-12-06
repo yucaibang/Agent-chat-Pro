@@ -116,17 +116,18 @@ check(".composer 三行模板与 6 列弹性列在册", () => {
   }
 });
 
-check("row2：输入框跨 col1-5 + 发送钮独占 col6（发送独立）", () => {
-  if (!/\.composer \.prompt-wrap \{ grid-row: 2; grid-column: 1 \/ 6; \}/.test(styles)) throw new Error("prompt-wrap 未显式落 row2 跨 col1-5");
-  if (!/\.composer #send \{ grid-row: 2; grid-column: 6; \}/.test(styles)) throw new Error("send 未显式落 row2 col6");
+check("row2：输入框升全宽跨 col1-6（v3.51.3 用户令发送钮进胶囊行）", () => {
+  if (!/\.composer \.prompt-wrap \{ grid-row: 2; grid-column: 1 \/ 7; \}/.test(styles)) throw new Error("prompt-wrap 未升全宽跨 col1-6");
+  if (!/\.composer #send \{ grid-row: 3; grid-column: 6; \}/.test(styles)) throw new Error("send 应落 row3 col6（胶囊行最右端，左右侧不变）");
 });
 
-check("row3：胶囊行四件全显式定位且 ＋ 行首（col1）", () => {
+check("row3：胶囊行五件全显式定位且 ＋ 行首（col1）、发送独占最右（col6）", () => {
   const expect = [
     [".composer #attach", "grid-row: 3; grid-column: 1;", "＋ 应行首（col1）"],
     [".composer #voice", "grid-row: 3; grid-column: 2;", "🎤 第二位"],
     [".composer #skill-selector", "grid-row: 3; grid-column: 3;", "🧩 第三位"],
-    [".composer #composer-mode-selector", "grid-row: 3; grid-column: 4;", "🛡 第四位"]
+    [".composer #composer-mode-selector", "grid-row: 3; grid-column: 4;", "🛡 第四位"],
+    [".composer #send", "grid-row: 3; grid-column: 6;", "○发送 最右端（col5 弹性空隙隔开）"]
   ];
   for (const [selector, declaration, why] of expect) {
     const line = styles.split("\n").find((line) => line.startsWith(selector + " {"));
