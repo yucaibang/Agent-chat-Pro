@@ -195,6 +195,26 @@ check("死类名不复用 + 录音态样式保留（旧锚）", () => {
   assert.ok(styles.includes(".voice-button.recording") && styles.includes("@keyframes voice-pulse"), "录音红态脉动样式在册");
 });
 
+console.log("── ④ 窄窗适配（v3.51.2 弹层裁断修复守门）──");
+
+check("弹层重锚 .composer：selector static + composer relative + popup 贴右恒在窗内", () => {
+  if (!/\.composer-mode-selector \{ position: static; \}/.test(styles)) throw new Error("selector 容器应改 static（定位上下文上移）");
+  const composerLine = styles.split("\n").find((line) => line.startsWith(".composer {"));
+  if (!composerLine || !composerLine.includes("position: relative")) throw new Error(".composer 应接 position: relative（弹层新锚）");
+  const popup = styles.split("\n").find((line) => line.startsWith(".composer-mode-popup {"));
+  if (!popup) throw new Error("popup 声明缺");
+  if (popup.includes("bottom: 100%") || (popup.includes("right: 0;") && !popup.includes("right: 9px"))) throw new Error("弹层仍锚 selector 旧形态（重排后左挤出窗缘）");
+  for (const fragment of ["bottom: 42px", "right: 9px", "width: min(460px, calc(100% - 28px))"]) {
+    if (!popup.includes(fragment)) throw new Error(`弹层缺「${fragment}」`);
+  }
+});
+
+check("极窄窗 media 兜底在册（≤480px 藏 🛡 文字）", () => {
+  if (!/\.composer-mode-trigger::after \{ display: none; \}/.test(styles.split("\n").find((line) => line.includes("max-width: 480px")) || "")) {
+    throw new Error("480px media 缺 ::after 隐藏");
+  }
+});
+
 (process.argv[1] === __filename ? (async () => {
   await Promise.all(asyncChecks);
   console.log(`\n通过 ${passed} / 失败 ${failed}`);

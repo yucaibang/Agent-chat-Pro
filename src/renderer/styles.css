@@ -519,7 +519,7 @@ header p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
    不用 grid-template-areas：显式 areas 会把 attachment-list 的 auto-placement 挤进胶囊行空格；
    改全显式 row/column 定位（attachment-list 保有 grid-column: 1 / -1 + 显式 row 1）。
    每件 grid 定位与 DOM 顺序解耦，「＋行首」因此可行。 */
-.composer { flex: 0 0 auto; margin-top: auto; display: grid; grid-template-columns: auto auto auto auto minmax(0, 1fr) auto; grid-template-rows: auto auto auto; align-items: center; gap: 5px 8px; border: 1px solid var(--border-input); background: var(--bg-composer); border-radius: 15px; padding: 8px 9px 8px 14px; box-shadow: var(--shadow-composer); }
+.composer { flex: 0 0 auto; margin-top: auto; display: grid; grid-template-columns: auto auto auto auto minmax(0, 1fr) auto; grid-template-rows: auto auto auto; align-items: center; gap: 5px 8px; border: 1px solid var(--border-input); background: var(--bg-composer); border-radius: 15px; padding: 8px 9px 8px 14px; box-shadow: var(--shadow-composer); position: relative; }
 .composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px #b7824f55, var(--shadow-composer); }
 .composer.busy textarea { color: var(--text-tertiary); }
 .attachment-list { grid-row: 1; grid-column: 1 / -1; display: flex; gap: 7px; flex-wrap: wrap; padding: 2px 0 4px; }
@@ -539,7 +539,15 @@ textarea::placeholder { color: var(--text-muted); }
 .composer-mode-trigger { color: var(--text-tertiary); background: var(--bg-active); font-size: 16px; line-height: 1; cursor: pointer; transition: background .15s, color .15s; }
 .composer-mode-trigger.automatic { color: #efb86f; background: #413322; }
 .composer-mode-trigger.safe { color: #6db3f2; background: #1a2a3a; }
-.composer-mode-selector { position: relative; }
+/* v3.51.2 窄窗适配修复（用户装机实锤「弹层到 60% 处→应用边缘就消失」）：v3.51.0 重排把
+   selector 容器挪到胶囊行左段（col3/col4≈窗左 270~360px），弹层 460px 定宽 right:0 向左展开
+   → 左缘负值出窗，被 .main/html/body 的 overflow:hidden 链硬裁（600px 窗宽时 360/600 恰=60%）。
+   修法=定位上下文上移：selector 容器改 static（grid placement 不受影响），popup absolute 改锚
+   .composer（position:relative）——right:9px 恒贴 composer 右缘（=窗右内侧）恒在窗内；
+   bottom:42px=胶囊行上方向上生长（textarea 多行/附件行出现时随 composer 底缘恒稳）；
+   width min(460px, 100%-28px) 双保险超窄窗也不溢。DOM/JS 零改动（点外关闭 closest 类名锚不变）。 */
+.composer-mode-selector { position: static; }
+.composer-mode-popup { position: absolute; bottom: 42px; right: 9px; margin-bottom: 0; left: auto; border: 1px solid var(--border-popover); border-radius: 10px; background: var(--bg-mode-dropdown); box-shadow: var(--shadow-dropdown); z-index: 70; padding: 8px; width: min(460px, calc(100% - 28px)); max-height: calc(100vh - 170px); overflow-y: auto;   /* v3.51.2 重锚 .composer（原 bottom:100%/right:0 锚 selector=重排后左挤出窗缘被裁，见上注）；v3.42.0 修复④（用户装机实锤「叠加过高滑条顶到应用顶上没有空间显示」）：浮层向上生长无上限，群聊成员堆叠超高后溢出窗口顶部被裁掉——整体兜底限高并允许上下滚动；成员堆叠区另设独立滚动（.think-group-rows）优先局部滚 */ }   /* v3.25.5 用户令「拉宽」改定宽 460px：v3.25.4 的 min-width 300→350 无效——浮层实际宽被顶行长串（v3.25.1 起英标串变长，max-content≈380+）撑出，min-width 从未再起决定作用 → 定宽硬拉（box-sizing:border-box 含边距）；滑条/文案随 width:100% 全部变宽；v3.51.2 改 min(460px,…) 窄窗钳制 */
 .composer-mode-popup { position: absolute; bottom: 100%; right: 0; margin-bottom: 6px; border: 1px solid var(--border-popover); border-radius: 10px; background: var(--bg-mode-dropdown); box-shadow: var(--shadow-dropdown); z-index: 70; padding: 8px; width: 460px; max-height: calc(100vh - 170px); overflow-y: auto;   /* v3.42.0 修复④（用户装机实锤「叠加过高滑条顶到应用顶上没有空间显示」）：浮层向上生长无上限，群聊成员堆叠超高后溢出窗口顶部被裁掉——整体兜底限高并允许上下滚动；成员堆叠区另设独立滚动（.think-group-rows）优先局部滚 */ }   /* v3.25.5 用户令「拉宽」改定宽 460px：v3.25.4 的 min-width 300→350 无效——浮层实际宽被顶行长串（v3.25.1 起英标串变长，max-content≈380+）撑出，min-width 从未再起决定作用 → 定宽硬拉（box-sizing:border-box 含边距）；滑条/文案随 width:100% 全部变宽 */
 .composer-mode-list { display: flex; flex-direction: column; gap: 2px; max-height: 280px; overflow-y: auto; }
 .composer-mode-item { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 7px; cursor: pointer; color: var(--text-secondary); font-size: 13px; transition: background .12s; }
@@ -749,6 +757,8 @@ textarea { resize: vertical; min-height: 60px; }
 .cloud-field-hint a { color: var(--text-link); }
 
 @media (max-width: 760px) { .titlebar-identity { flex-basis: 150px; } .menu-trigger { padding: 0 6px; } .sidebar { display: none; } .main { width: 100%; padding: 18px 18px 8px; } }
+/* v3.51.2 极窄窗兜底：胶囊行 col1-4 为 auto 轨（=min-content 不可压缩），≤480px 时藏 🛡 胶囊文字降图标态收宽度（⚡/🛡/🌿 icon 仍可见；data-label 内容由 renderer 持续写入不受影响，拉宽后文字自愈回归）；🧩 钮 padding 收紧（「技能」为 HTML 静态字，CSS 藏不了）。 */
+@media (max-width: 480px) { .composer-mode-trigger::after { display: none; } .composer #skill-trigger { padding: 0 9px; } }
 
 /* ── 外观设置弹窗 ── */
 .appearance-body { display: flex; flex-direction: column; gap: 18px; padding: 20px 23px 23px; }
