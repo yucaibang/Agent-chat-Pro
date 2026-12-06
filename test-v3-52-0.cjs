@@ -132,7 +132,7 @@ check("renderer：设置页 UI 与双向接线齐备", () => {
 check("build-pipeline：sharp 预检 step0b 定义并被主流程调用", () => {
   assert.ok(pipelineSrc.includes("function step0b_verify_sharp"), "缺预检函数");
   assert.ok(pipelineSrc.includes("step0b_verify_sharp(); // v3.52.0"), "主流程未调用");
-  assert.ok(pipelineSrc.includes("sharp-win32-x64.node"), "预检未校验 win32 .node 实体");
+  assert.ok(pipelineSrc.includes('name.endsWith(".node")'), "预检未校验 win32 .node 实体（带版本号后缀按扩展名 glob）");
 });
 
 console.log("── ② 行为（web_search 加固）──");

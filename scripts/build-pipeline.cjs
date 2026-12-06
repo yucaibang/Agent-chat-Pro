@@ -191,15 +191,21 @@ function fileExists(relativePath) {
 // ── 构建步骤 ──────────────────────────────────────────
 
 /** v3.52.0 sharp 预检：Windows 目标包必须有 win32 平台二进制（asarUnpack 依赖；缺=装机 require 即炸）。
- * 教训同 v3.50.1 桥 require 可解析——「写死的假设」要在打包前 fail-fast。 */
+ * 教训同 v3.50.1 桥 require 可解析——「写死的假设」要在打包前 fail-fast。
+ * 注：lib 下 .node 带 sharp 版本号后缀（如 sharp-win32-x64-0.35.6.node），按扩展名 glob 校验。 */
 function step0b_verify_sharp() {
   log("🖼️", "步骤 0b/6: sharp 双平台预检（v3.52.0 image_process 依赖）...");
   const sharpPkg = path.join(PROJECT_ROOT, "node_modules", "sharp", "package.json");
-  const winPkg = path.join(PROJECT_ROOT, "node_modules", "@img", "sharp-win32-x64", "package.json");
-  const winNode = path.join(PROJECT_ROOT, "node_modules", "@img", "sharp-win32-x64", "lib", "sharp-win32-x64.node");
+  const winPkgDir = path.join(PROJECT_ROOT, "node_modules", "@img", "sharp-win32-x64");
+  const winPkg = path.join(winPkgDir, "package.json");
+  const winLibDir = path.join(winPkgDir, "lib");
   if (!fs.existsSync(sharpPkg)) { log("❌", "node_modules/sharp 不存在（package.json dependencies 漏装）"); throw new Error("sharp 未安装"); }
-  if (!fs.existsSync(winPkg) || !fs.existsSync(winNode)) {
-    log("❌", "node_modules/@img/sharp-win32-x64 缺失（构建机是 Linux，npm 的 EBADPLATFORM 会自动跳过 win32 包）");
+  let hasNative = false;
+  if (fs.existsSync(winPkg) && fs.existsSync(winLibDir)) {
+    hasNative = fs.readdirSync(winLibDir).some((name) => name.endsWith(".node"));
+  }
+  if (!hasNative) {
+    log("❌", `node_modules/@img/sharp-win32-x64 缺失或缺 .node 二进制（构建机是 Linux，npm 的 EBADPLATFORM 会自动跳过 win32 包）`);
     log("  ℹ️", `修复：npm pack @img/sharp-win32-x64@$(node -p "require('./node_modules/sharp/package.json').version") 解压后拷入 node_modules/@img/sharp-win32-x64`);
     throw new Error("sharp-win32-x64 平台二进制缺失");
   }
