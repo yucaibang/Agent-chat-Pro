@@ -35,6 +35,12 @@ const SEARCH_MAX_CONTEXT = 4;             // 每条命中上下文行封顶
 const HTTP_TIMEOUT_MS = 15 * 1000;        // http_request 默认超时
 const MAX_HTTP_BYTES = 512 * 1024;        // http_request 响应体封顶
 const SEARCH_HTTP_TIMEOUT_MS = 20 * 1000; // web_search 单源超时
+// ── v3.52.0 工具二期常量 ──
+const IMAGE_TIMEOUT_MS = 30 * 1000;             // image_process 单图上限
+const IMAGE_MAX_INPUT_BYTES = 64 * 1024 * 1024; // 输入图 64MB 封顶
+const IMAGE_DEFAULT_QUALITY = 80;               // 有损格式默认输出质量
+const BROWSER_LOAD_TIMEOUT_MS = 45 * 1000;      // browser_control 页面加载上限
+const BROWSER_EVAL_TIMEOUT_MS = 15 * 1000;      // browser_control eval/动作上限
 
 // ── v3.22.0 沙箱常量（容器名固定，工作目录为容器内路径视角）──
 const SANDBOX_CONTAINER = "sandbox";
@@ -226,11 +232,11 @@ function toolDefinitions(allowCommand) {
       }
     },
     {
-      // v3.50.0 网页搜索：不知道 URL 也能找资料（可插拔源，全源失败自动降级 web_fetch）
+      // v3.50.0 网页搜索 / v3.52.0 加固：key 型源可插拔（填 key 才启用）+相关性校验（错页自动换源）
       type: "function",
       function: {
         name: "web_search",
-        description: "搜索网页并返回「标题/URL/摘要」清单（不知道确切网址时用）。仅当 web_search 失败时改用 web_fetch 直抓已知 URL。不要用它查时效性事实后不再核对原文——关键结论应 web_fetch 二次确认。",
+        description: "搜索网页并返回「标题/URL/摘要」清单（不知道确切网址时用；自动做结果相关性校验，错抓自动换源）。仅当 web_search 失败时改用 web_fetch 直抓已知 URL。不要用它查时效性事实后不再核对原文——关键结论应 web_fetch 二次确认。",
         parameters: {
           type: "object",
           properties: {
@@ -278,6 +284,50 @@ function toolDefinitions(allowCommand) {
             task_name: { type: "string", description: "list/delete/toggle 时指定目标任务名或返回的 id" },
             enabled: { type: "boolean", description: "创建时是否立即启用（默认 true）" }
           }
+        }
+      }
+    },
+    {
+      // v3.52.0 图片处理（sharp 内置——缩放/转格式/旋转/元数据，零外部依赖）
+      type: "function",
+      function: {
+        name: "image_process",
+        description: "处理本机模式的图片文件：缩放(resize)/格式转换(convert)/旋转(rotate)/读取元数据(meta)。仅本机模式可用（沙箱模式暂不支持）。输出写回工作目录内的指定路径。",
+        parameters: {
+          type: "object",
+          properties: {
+            action: { type: "string", description: "resize / convert / rotate / meta（省略时按是否带 format 自动判断：有 format 走 convert，否则 meta）" },
+            input: { type: "string", description: "输入图片路径（工作目录内相对路径）" },
+            output: { type: "string", description: "输出图片路径（省略=输入同目录加 _processed 后缀）" },
+            width: { type: "integer", description: "resize 目标宽度（只给宽度则高度按比例）" },
+            height: { type: "integer", description: "resize 目标高度" },
+            fit: { type: "string", description: "resize 适配：inside(不变形) / cover(裁切填满) / contain(留白填满)，默认 inside" },
+            angle: { type: "integer", description: "rotate 角度 0~359 顺时针（常用 90/180/270）" },
+            format: { type: "string", description: "convert 目标格式：jpeg / png / webp / avif / tiff" },
+            quality: { type: "integer", description: "输出质量 1~100（默认 80；仅 jpeg/webp/avif/tiff 生效）" }
+          },
+          required: ["input"]
+        }
+      }
+    },
+    {
+      // v3.52.0 浏览器操作（Electron 内置渲染引擎——隐藏窗口打开网页/执行脚本/读 DOM/截图/点按/填表）
+      type: "function",
+      function: {
+        name: "browser_control",
+        description: "操作一个应用内置的隐藏浏览器窗口：打开网页、读取页面内容、执行 JS、截图、点按元素、填写输入框。登录态独立持久保存（与主应用隔离）。适用于：需要真实浏览器环境渲染的页面（JS 重网页）、查看页面截图、自动化网页操作。纯静态页面优先用 web_fetch（更轻）。",
+        parameters: {
+          type: "object",
+          properties: {
+            action: { type: "string", description: "open(打开/导航) / snapshot(读页面结构文本) / eval(执行 JS 并返回结果) / screenshot(截图存盘) / click(点按 CSS 选择器) / type(填写输入框) / close(关闭窗口)" },
+            url: { type: "string", description: "open 时的完整网址（仅 http/https）" },
+            selector: { type: "string", description: "click/type 的 CSS 选择器" },
+            text: { type: "string", description: "type 要填入的文本" },
+            script: { type: "string", description: "eval 要执行的 JS 表达式（在页面上下文，返回值须可序列化；上限 32KB）" },
+            path: { type: "string", description: "screenshot 的保存路径（工作目录内相对路径，省略=browser-<时间戳>.png）" },
+            wait_ms: { type: "integer", description: "open 后额外等待毫秒数（默认 800，上限 15000；JS 重页面给大些）" }
+          },
+          required: ["action"]
         }
       }
     }
@@ -839,23 +889,199 @@ function fetchSearchSource(parsedUrl, headers, depth = 0) {
   });
 }
 
-async function toolWebSearch(args) {
+// ── v3.52.0 key 型搜索源（可插拔：settings 里填 key 才启用；不填=纯免费链）──
+const KEY_SEARCH_SOURCES = [
+  {
+    id: "bocha",
+    label: "博查",
+    providerMatch: "bocha",
+    buildRequest: (query, key) => ({
+      url: "https://api.bochaai.com/v1/web-search",
+      method: "POST",
+      headers: { "Authorization": `Bearer ${key}`, "Content-Type": "application/json" },
+      // 99 NAS 免费试用可得；响应 Bing 兼容结构
+      body: JSON.stringify({ query, count: 10, summary: true })
+    }),
+    parse: (text) => {
+      const json = JSON.parse(text);
+      const value = json?.webPages?.value || [];
+      return value.slice(0, 15).map((item) => ({
+        url: item.url,
+        title: String(item.name || "").trim(),
+        snippet: String(item.summary || item.snippet || "").slice(0, 300)
+      })).filter((item) => item.url && item.title);
+    }
+  },
+  {
+    id: "serper",
+    label: "Serper",
+    providerMatch: "serper",
+    buildRequest: (query, key) => ({
+      url: "https://google.serper.dev/search",
+      method: "POST",
+      headers: { "X-API-KEY": key, "Content-Type": "application/json" },
+      body: JSON.stringify({ q: query, num: 10 })
+    }),
+    parse: (text) => {
+      const json = JSON.parse(text);
+      const organic = json?.organic || [];
+      return organic.slice(0, 15).map((item) => ({
+        url: item.link,
+        title: String(item.title || "").trim(),
+        snippet: String(item.snippet || "").slice(0, 300)
+      })).filter((item) => item.url && item.title);
+    }
+  }
+];
+
+/** 搜索结果统一格式化（免费源与 key 源共用形态） */
+function formatSearchResults(results, maxResults) {
+  return results.slice(0, maxResults).map((item, index) => `${index + 1}. ${item.title}\n   ${item.url}${item.snippet ? `\n   ${item.snippet}` : ""}`).join("\n");
+}
+
+/** query 关键 token 提取（中文=相邻字 bigram；latin/数字=词；单字中文兜底原字） */
+function searchTokens(query) {
+  const tokens = new Set();
+  const normalized = String(query || "").toLowerCase();
+  const words = normalized.match(/[a-z0-9]{2,}/g) || [];
+  for (const word of words) tokens.add(word);
+  const cjk = normalized.match(/[一-鿿]+/g) || [];
+  for (const run of cjk) {
+    if (run.length === 1) { tokens.add(run); continue; }
+    for (let i = 0; i < run.length - 1; i += 1) tokens.add(run.slice(i, i + 2));
+  }
+  return tokens;
+}
+
+/** 相关性粗校验：结果标题+摘要至少命中一个 query token（防 bing 无 cookie 会话偶发的推荐页错抓） */
+function looksRelevant(tokens, results) {
+  if (!tokens.size) return true; // 提不出 token（纯符号/单字）不过滤
+  return results.some((item) => {
+    const text = `${item.title || ""} ${item.snippet || ""}`.toLowerCase();
+    for (const token of tokens) { if (text.includes(token)) return true; }
+    return false;
+  });
+}
+
+async function toolWebSearch(args, context) {
   const query = String(args.query || "").trim();
   if (!query) throw new Error("web_search 缺少 query 参数。");
   const maxResults = Math.min(15, Math.max(3, Number(args.max_results) || 8));
   const failures = [];
-  for (const source of SEARCH_SOURCES) {
+  const tokens = searchTokens(query);
+
+  // v3.52.0：key 型源优先（settings 配置 provider+key 才启用；key 源为结构化结果，不做相关性过滤）
+  const searchKey = String(context?.searchKey || "").trim();
+  const provider = String(context?.searchProvider || "auto").trim().toLowerCase();
+  const order = [...SEARCH_SOURCES];
+  if (searchKey && provider !== "auto") {
+    const keySource = KEY_SEARCH_SOURCES.find((source) => source.providerMatch === provider);
+    if (keySource) order.unshift(keySource);
+  }
+  for (const source of order) {
     try {
-      const request = source.buildRequest(query);
-      const { body } = await fetchSearchSource(new URL(request.url), request.headers);
-      const parsed = source.parse(body.toString("utf8")).filter((item) => item.url && item.title).slice(0, maxResults);
+      const isKeySource = Boolean(source.providerMatch);
+      if (isKeySource && (!searchKey || source.providerMatch !== provider)) continue;
+      const request = source.buildRequest(query, searchKey);
+      let body;
+      if (request.method === "POST") {
+        body = await new Promise((resolve, reject) => {
+          const parsedUrl = new URL(request.url);
+          const req = (parsedUrl.protocol === "https:" ? https : http).request(parsedUrl, { method: "POST", headers: request.headers, timeout: SEARCH_HTTP_TIMEOUT_MS }, (response) => {
+            if (response.statusCode !== 200) { response.resume(); return reject(new Error(`HTTP ${response.statusCode}`)); }
+            const chunks = [];
+            response.on("data", (chunk) => chunks.push(chunk));
+            response.on("end", () => resolve(Buffer.concat(chunks)));
+            response.on("error", reject);
+          });
+          req.on("timeout", () => { req.destroy(); reject(new Error("搜索源响应超时")); });
+          req.on("error", reject);
+          req.end(request.body || "");
+        });
+      } else {
+        body = (await fetchSearchSource(new URL(request.url), request.headers)).body;
+      }
+      let parsed;
+      try { parsed = source.parse(body.toString("utf8")).filter((item) => item.url && item.title); }
+      catch { throw new Error("源返回了无法解析的结果"); }
       if (!parsed.length) throw new Error("源返回了零结果");
-      return parsed.map((item, index) => `${index + 1}. ${item.title}\n   ${item.url}${item.snippet ? `\n   ${item.snippet}` : ""}`).join("\n");
+      if (!isKeySource && !looksRelevant(tokens, parsed)) {
+        // v3.52.0 错页判定：免费源结果与 query 全无 token 相交 → 疑似推荐页/错抓，换下一源
+        failures.push(`${source.label}: 疑似错页（结果与查询无相关性），已自动换源`);
+        continue;
+      }
+      return formatSearchResults(parsed, maxResults);
     } catch (error) {
       failures.push(`${source.label}: ${error.message}`);
     }
   }
   throw new Error(`所有搜索源都失败了（${failures.join("；")}）。可改用 web_fetch 直抓已知 URL，或稍后重试。`);
+}
+
+// ────────────────────────────────────────────
+//  v3.52.0 图片处理（image_process）— sharp 内置引擎；仅本机模式（沙箱分支如实拒绝）
+// ────────────────────────────────────────────
+const IMAGE_FORMATS = new Set(["jpeg", "jpg", "png", "webp", "avif", "tiff"]);
+
+function lazySharp() {
+  try { return require("sharp"); }
+  catch (error) { throw new Error(`图片处理引擎不可用（sharp）：${error.message}`); }
+}
+
+function imageOutputPath(inputPath, format) {
+  const dir = path.dirname(inputPath);
+  const ext = path.extname(inputPath);
+  const stem = path.basename(inputPath, ext);
+  const outExt = format ? `.${format === "jpeg" ? "jpg" : format}` : ext || ".png";
+  return path.join(dir, `${stem}_processed${outExt}`);
+}
+
+async function toolImageProcess(args, workdir) {
+  if (!args.input) throw new Error("image_process 缺少 input 参数。");
+  const inputPath = resolveInsideWorkdir(workdir, String(args.input));
+  const inputStat = fs.statSync(inputPath);
+  if (inputStat.isDirectory()) throw new Error(`"${args.input}" 是文件夹，请填具体图片文件。`);
+  if (inputStat.size > IMAGE_MAX_INPUT_BYTES) throw new Error(`输入图片过大（约 ${Math.round(inputStat.size / 1048576)}MB），上限 64MB。`);
+  const format = args.format ? String(args.format).toLowerCase() : "";
+  if (format && !IMAGE_FORMATS.has(format)) throw new Error(`不支持的输出格式：${format}（支持 jpeg/png/webp/avif/tiff）`);
+  const action = String(args.action || (format ? "convert" : "meta")).trim().toLowerCase();
+  const sharp = lazySharp();
+
+  // meta：只读元数据，零写入
+  if (action === "meta") {
+    const meta = await sharp(inputPath).metadata();
+    return JSON.stringify({
+      format: meta.format, width: meta.width, height: meta.height,
+      space: meta.space, size_bytes: meta.size, has_alpha: Boolean(meta.hasAlpha)
+    }, null, 2);
+  }
+
+  let pipeline = sharp(inputPath);
+  if (action === "resize") {
+    const width = Number(args.width) || undefined;
+    const height = Number(args.height) || undefined;
+    if (!width && !height) throw new Error("resize 需要 width 或 height 至少一个。");
+    const fit = ["cover", "contain", "inside"].includes(String(args.fit)) ? String(args.fit) : "inside";
+    pipeline = pipeline.resize({ width, height, fit, withoutEnlargement: true });
+  } else if (action === "rotate") {
+    const angle = Number(args.angle);
+    if (!Number.isFinite(angle) || angle < 0 || angle > 359) throw new Error("rotate 需要 angle（0~359，顺时针）。");
+    pipeline = pipeline.rotate(angle);
+  } else if (action !== "convert") {
+    throw new Error(`不支持的 action：${action}（支持 resize/convert/rotate/meta）`);
+  }
+
+  const quality = Math.min(100, Math.max(1, Number(args.quality) || IMAGE_DEFAULT_QUALITY));
+  const outputTarget = args.output
+    ? resolveInsideWorkdir(workdir, String(args.output))
+    : imageOutputPath(inputPath, format);
+  // 输出格式：显式 format 优先，否则按 output 后缀推断（resize/rotate 后转存新格式也成立）
+  const outExt = path.extname(outputTarget).slice(1).toLowerCase();
+  const targetFormat = format || (outExt === "jpg" ? "jpeg" : (IMAGE_FORMATS.has(outExt) ? outExt : ""));
+  if (targetFormat) pipeline = pipeline.toFormat(targetFormat, { quality });
+  await pipeline.toFile(outputTarget, { timeout: IMAGE_TIMEOUT_MS });
+  const outMeta = await sharp(outputTarget).metadata();
+  return `已处理完成 → ${outputTarget}\n格式=${outMeta.format} 尺寸=${outMeta.width}x${outMeta.height}`;
 }
 
 // ────────────────────────────────────────────
@@ -970,9 +1196,13 @@ async function executeToolCall(call, context) {
       case "list_directory": return sandboxListDirectory(executor, args);
       case "search_files": return sandboxSearchFile(executor, args); // v3.50.0：容器内 grep，与文件工具同一 /workspace 世界
       case "web_fetch": return toolWebFetch(args); // 容器默认断网，抓网仍由 ACP 本机承担
-      case "web_search": return toolWebSearch(args); // 容器默认断网，搜索同走 ACP 本机
+      case "web_search": return toolWebSearch(args, context); // 容器默认断网，搜索同走 ACP 本机
       case "http_request": return toolHttpRequest(args, context); // 容器默认断网，REST 同走 ACP 本机（可触内网=NAS 场景刚需）
       case "schedule_task": return context?.schedulerExecutor?.run(args) ?? Promise.reject(new Error("定时任务能力未就绪（调度器未注入）。"));
+      case "image_process": return Promise.reject(new Error("图片处理仅支持本机模式（sharp 引擎在本机，沙箱容器暂不支持）。用本机模式切回工作目录后再试。"));
+      case "browser_control": // v3.52.0：浏览器窗口是 ACP 本机能力，与沙箱无关（截图等落盘走 ACP 本机工作目录，executor 内部持有）
+        if (!context?.browserExecutor?.run) throw new Error("浏览器操作能力未就绪。");
+        return context.browserExecutor.run(args);
       case "run_command":
         if (!context?.allowCommand) throw new Error("命令执行未开启。请在设置中开启「允许执行命令」（有安全风险）。");
         return sandboxRunCommand(executor, args);
@@ -990,11 +1220,15 @@ async function executeToolCall(call, context) {
     case "list_directory": return toolListDirectory(args, workdir);
     case "search_files": return toolSearchFiles(args, workdir); // v3.50.0
     case "web_fetch": return toolWebFetch(args);
-    case "web_search": return toolWebSearch(args); // v3.50.0
+    case "web_search": return toolWebSearch(args, context); // v3.50.0 / v3.52.0 key 源+相关性校验（context.searchKey/searchProvider 由 main.cjs 注入）
     case "http_request": return toolHttpRequest(args, context); // v3.50.0（context.allowPrivateNetwork 由 main.cjs 注入）
     case "schedule_task": // v3.50.0（调度器是 ACP 本机能力，与沙箱无关——两分支同路）
       if (!context?.schedulerExecutor?.run) throw new Error("定时任务能力未就绪（调度器未注入）。");
       return context.schedulerExecutor.run(args);
+    case "image_process": return toolImageProcess(args, workdir); // v3.52.0（仅本机模式）
+    case "browser_control": // v3.52.0（浏览器窗口是 ACP 本机能力，与沙箱无关——两分支同路；workdir 由 main.cjs 注入端闭包持有）
+      if (!context?.browserExecutor?.run) throw new Error("浏览器操作能力未就绪。");
+      return context.browserExecutor.run(args);
     case "run_command":
       if (!context?.allowCommand) throw new Error("命令执行未开启。请在设置中开启「允许执行命令」（有安全风险）。");
       return toolRunCommand(args, workdir);

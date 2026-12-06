@@ -345,6 +345,16 @@
             <p class="field-hint">默认断网：AI 生成的命令无法访问外网（防数据外泄）。需要下载依赖等联网操作时临时勾选，用完取消即可。联网状态立即生效，不需要重启容器。</p>
             <button id="cloud-sandbox-status" type="button" class="secondary">检查沙箱状态</button>
             <p class="field-hint" id="cloud-sandbox-status-text"></p>
+            <!-- v3.52.0 web_search key 型源（可插拔：填 key 才启用；不填=免费链 cn.bing.com 自动降级） -->
+            <label>网页搜索源（可选）
+              <select id="cloud-search-provider">
+                <option value="auto">auto（默认免费链：cn.bing.com 自动降级 DuckDuckGo）</option>
+                <option value="bocha">博查 Bocha（国内可达 / 中文强 / 响应快）</option>
+                <option value="serper">Serper（Google 结果）</option>
+              </select>
+            </label>
+            <label>搜索 API Key<input id="cloud-search-key" type="password" placeholder="选了博查/Serper 后填对应 Key（不填=纯免费链）" /></label>
+            <p class="field-hint">key 型源填了才启用：博查注册送试用额度、Serper 注册送 2500 次。Key 明文存本机设置文件（与代理密码同惯例，不出本机）。</p>
           </details>
           <details id="proxy-settings" class="proxy-settings">
             <summary>🔧 代理设置（可选）</summary>

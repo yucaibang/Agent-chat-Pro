@@ -86,6 +86,8 @@ const { executeToolCall, toolDefinitions, MAX_TOOL_ROUNDS } = require("./cloud-t
 // v3.24.0 模型思考调节：挡位表 + 请求体注入（四字段族）；ask_user 提问约定拼进云端 system prompt
 const { resolveThinkingProfile, normalizeThinkingChoices } = require("./thinking-levels.cjs");
 const { ASK_USER_HINT, SAVE_SKILL_HINT, createAskUserRegistry, ASK_USER_TIMEOUT, ASK_USER_STOPPED } = require("./cloud-tools.cjs");
+// v3.52.0 浏览器操作执行器（browser_control）——Electron 原生隐藏窗，登录态独立分区持久
+const { createBrowserAgent } = require("./browser-agent.cjs");
 // v3.24.0 ask_user 应答注册表（模块级单例；stop 请求 cancelAll 打断悬等）
 const askUserRegistry = createAskUserRegistry();
 const { collapseRepetition } = require("./repetition-guard.cjs"); // v3.15.5 修复1：复读检测折叠
@@ -221,6 +223,14 @@ function applicationIconPath() {
 
 // ── v3.50.0 定时任务调度器 + 技能库（数据目录跟随 settings.dataDirectory，与设置文件同位）──
 let taskScheduler = null;
+// ── v3.52.0 浏览器操作执行器（browser_control；app ready 时初始化，before-quit 销毁）──
+let browserAgent = null;
+
+/** browser_control 工具入口（workdir 实时取自 cloudConfig——设置变更即生效；截图等落盘走本机工作目录） */
+function browserToolRun(toolArgs) {
+  if (!browserAgent) throw new Error("浏览器操作能力未就绪（执行器未初始化）。");
+  return browserAgent.run(toolArgs, getCloudAiConfig().workingDirectory);
+}
 
 function schedulerSkillsDataDir() {
   try {
@@ -484,6 +494,14 @@ app.whenReady().then(async () => {
     writeLog("task_scheduler_started", { intervalMs: 30000, dir: schedulerSkillsDataDir() });
   } catch (error) {
     writeLog("task_scheduler_start_failed", { error: String(error && error.message || error) });
+  }
+  // v3.52.0 浏览器操作执行器：app ready 后创建（单例隐藏窗首次 open 时真正起窗）
+  try {
+    browserAgent = createBrowserAgent({ onLog: writeLog });
+    writeLog("browser_agent_started", {});
+  } catch (error) {
+    writeLog("browser_agent_start_failed", { error: String(error && error.message || error) });
+    browserAgent = null;
   }
   ipcMain.handle("settings:load", () => ({ ...getSettings(), conversationRecoveryNotice: getConversationRecoveryNotice() }));
   // v3.21.0 云端「拉取模型列表」：密钥用渲染层现值，留空时兜底已保存密钥（custom 用现填 baseUrl）
@@ -1659,7 +1677,11 @@ app.whenReady().then(async () => {
                 onLog: writeLog,
                 sandboxExecutor: sandboxOn ? sandboxExecutor : undefined,
                 schedulerExecutor: { run: (toolArgs) => schedulerToolRun(toolArgs, input.conversationId) },
-                allowPrivateNetwork: cloudConfig.httpAllowPrivate !== false
+                allowPrivateNetwork: cloudConfig.httpAllowPrivate !== false,
+                // v3.52.0：web_search key 型源（settings 云配置透传）+浏览器操作执行器（本机工作目录由 browserToolRun 持有）
+                searchKey: cloudConfig.searchKey,
+                searchProvider: cloudConfig.searchProvider,
+                browserExecutor: { run: (toolArgs) => browserToolRun(toolArgs) }
               });
               card.status = "completed";
               card.result = String(output).slice(0, 400);
@@ -2524,6 +2546,8 @@ app.whenReady().then(async () => {
   app.on("before-quit", () => {
     persistNetworkState();
     brandManager.stopPeriodicCheck();
+    // v3.52.0：销毁浏览器操作隐藏窗（登录态留分区，下次启动复用）
+    try { browserAgent?.close(); } catch {}
     // v3.47.0 Bug③：退出兜底——异步落盘循环可能还没轮到本轮改动，退出前同步补写一次
     try { flushNowSync(); } catch {}
   });

@@ -81,9 +81,9 @@ function makeWorkdir() {
 (async () => {
   console.log("\n═══ cloud-tools.cjs 工具集与安全沙盒 ═══");
 
-  await test("toolDefinitions：默认 10 工具（v3.50.0 四件套），allowCommand 时 11 个", () => {
-    assert.strictEqual(toolDefinitions(false).length, 10);
-    assert.strictEqual(toolDefinitions(true).length, 11);
+  await test("toolDefinitions：默认 12 工具（v3.50.0 四件套+v3.52.0 二期两件），allowCommand 时 13 个", () => {
+    assert.strictEqual(toolDefinitions(false).length, 12);
+    assert.strictEqual(toolDefinitions(true).length, 13);
     const namesAll = toolDefinitions(false).map((t) => t.function.name);
     assert.ok(namesAll.includes("spawn_agent"), "子 Agent 包工头工具在册（模块四）");
     // v3.50.0 四件套在册（search_files/web_search/http_request/schedule_task）
@@ -275,7 +275,7 @@ function makeWorkdir() {
 
   await test("buildAnthropicBody：tools 转 input_schema 格式", () => {
     const body = buildAnthropicBody([{ role: "user", content: "hi" }], { tools: toolDefinitions(false) });
-    assert.strictEqual(body.tools.length, 10); // v3.50.0 四件套
+    assert.strictEqual(body.tools.length, 12); // v3.50.0 四件套 + v3.52.0 二期两件（image_process/browser_control）
     const schemaNames = body.tools.map((t) => t.name);
     assert.ok(schemaNames.includes("search_files") && schemaNames.includes("schedule_task"), "四件套随双协议转换");
     assert.ok(body.tools[0].input_schema);
@@ -301,7 +301,7 @@ function makeWorkdir() {
       assert.strictEqual(result.toolCalls[0].name, "read_file");
       assert.strictEqual(result.toolCalls[0].arguments, '{"path":"a.txt"}');
       const sent = JSON.parse(requests[0].body);
-      assert.ok(Array.isArray(sent.tools) && sent.tools.length === 10, "请求体应带 tools（v3.50.0 四件套在册）");
+      assert.ok(Array.isArray(sent.tools) && sent.tools.length === 12, "请求体应带 tools（v3.50.0 四件套+v3.52.0 二期两件在册）");
     } finally {
       server.close();
     }

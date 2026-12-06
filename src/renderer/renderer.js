@@ -144,6 +144,9 @@ function settingsFromForm() {
     // 云办公二期 v3.22.0：沙箱执行与临时联网状态
     cloudSandboxEnabled: document.querySelector("#cloud-sandbox-enabled")?.checked || false,
     cloudSandboxNetworkEnabled: document.querySelector("#cloud-sandbox-network-enabled")?.checked || false,
+    // v3.52.0 web_search key 型源（可插拔；不填=纯免费链）
+    cloudSearchProvider: document.querySelector("#cloud-search-provider")?.value || "auto",
+    cloudSearchKey: document.querySelector("#cloud-search-key")?.value || "",
     // 代理设置
     proxyEnabled: document.querySelector("#proxy-enabled")?.checked || false,
     proxyType: document.querySelector("#proxy-type")?.value || "http",
@@ -226,6 +229,11 @@ function populateSettings(settings) {
   const cloudSandboxNetwork = document.querySelector("#cloud-sandbox-network-enabled");
   if (cloudSandboxEnabled) cloudSandboxEnabled.checked = Boolean(settings.cloudSandboxEnabled);
   if (cloudSandboxNetwork) cloudSandboxNetwork.checked = Boolean(settings.cloudSandboxNetworkEnabled);
+  // v3.52.0 web_search key 型源回填（明文回显本机已存 Key）
+  const cloudSearchProvider = document.querySelector("#cloud-search-provider");
+  const cloudSearchKey = document.querySelector("#cloud-search-key");
+  if (cloudSearchProvider) cloudSearchProvider.value = settings.cloudSearchProvider || "auto";
+  if (cloudSearchKey) cloudSearchKey.value = settings.cloudSearchKey || "";
   // 代理设置回填
   hasProxyPassword = Boolean(settings.hasProxyPassword);
   const proxyEnabled = document.querySelector("#proxy-enabled");

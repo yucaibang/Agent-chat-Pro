@@ -524,6 +524,9 @@ function getSettings() {
     cloudSandboxNetworkEnabled: Boolean(raw.cloudSandboxNetworkEnabled),
     // v3.50.0 http_request 内网放行开关（NAS/自托管场景默认放行；安全洁癖可关）
     cloudHttpAllowPrivate: raw.cloudHttpAllowPrivate !== false,
+    // v3.52.0 web_search key 型源（可选；不填走免费链；key 明文本机存同 proxy 惯例）
+    cloudSearchKey: String(raw.cloudSearchKey || "").trim(),
+    cloudSearchProvider: (["auto", "bocha", "serper"].includes(raw.cloudSearchProvider) ? raw.cloudSearchProvider : "auto"),
     // Agent HTTP 桥（阉割版 Bridge Edition 专用；主版字段在场但功能门控关闭；Token 不出此接口）
     agentBridgePort: normalizeAgentBridgePort(raw.agentBridgePort),
     agentBridgeGate: raw.agentBridgeGate === undefined ? true : Boolean(raw.agentBridgeGate),
@@ -643,6 +646,9 @@ function getCloudAiConfig() {
     sandboxNetworkEnabled: Boolean(raw.cloudSandboxNetworkEnabled),
     // v3.50.0 http_request 内网放行（默认 true；http_request 调用方经 context.allowPrivateNetwork 消费）
     httpAllowPrivate: raw.cloudHttpAllowPrivate !== false,
+    // v3.52.0 web_search key 型源（getCloudAiConfig 面透传给工具上下文）
+    searchKey: String(raw.cloudSearchKey || "").trim(),
+    searchProvider: (["auto", "bocha", "serper"].includes(raw.cloudSearchProvider) ? raw.cloudSearchProvider : "auto"),
     maxTokens: raw.cloudAiMaxTokens || 4096,
     // v3.19.0 F3：高级设置（云端超时/重试/轮次）与 SSH 适配器选择随行
     advancedEffective: advancedEffective(sanitizeAdvanced(undefined, raw.advanced)),
@@ -724,6 +730,9 @@ function saveSettings(input) {
     cloudSandboxNetworkEnabled: Boolean(input.cloudSandboxNetworkEnabled),
     // v3.50.0 http_request 内网放行开关（input 缺省视为 true——旧客户端保存不重置新开关）
     cloudHttpAllowPrivate: input.cloudHttpAllowPrivate !== false,
+    // v3.52.0 web_search key 型源（provider 非法值/缺省→沿用已存；key 只在显式传 string 时更新）
+    cloudSearchKey: typeof input.cloudSearchKey === "string" ? input.cloudSearchKey.trim() : (previous.cloudSearchKey || ""),
+    cloudSearchProvider: (["auto", "bocha", "serper"].includes(input.cloudSearchProvider) ? input.cloudSearchProvider : (previous.cloudSearchProvider || "auto")),
     cloudAiMaxTokens: input.cloudAiMaxTokens || previous.cloudAiMaxTokens || 4096,
     cloudAiApiKeyEncrypted: previous.cloudAiApiKeyEncrypted || "",
     cloudAiApiKey: "",
