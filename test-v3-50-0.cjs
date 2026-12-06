@@ -318,7 +318,7 @@ check("BYTECODE 派生集=medium 全量减豁免（防破解扩面在位）", ()
   const source = fs.readFileSync(path.resolve(__dirname, "scripts/build-pipeline.cjs"), "utf8");
   if (!source.includes("BYTECODE_EXCLUDED")) throw new Error("build-pipeline 未接动态派生");
   if (!source.includes("OBFUSCATE_FILES.medium")) throw new Error("派生不以混淆清单为事实源");
-  const excluded = ["src/main/bytecode-fallback.cjs", "src/main/preload.cjs"];
+  const excluded = ["src/main/bytecode-fallback.cjs", "src/main/preload.cjs", "src/main/markdown.cjs"];
   for (const file of excluded) {
     if (!source.includes(JSON.stringify(file).slice(1, -1))) throw new Error(`豁免集缺 ${file}`);
   }

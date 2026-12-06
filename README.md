@@ -2,7 +2,7 @@
 
 **Windows 上远程跑 Claude Code 的 GUI 客户端** —— SSH 到你的 NAS / 服务器，开箱即用；顺带把十家 AI 服务商装进同一个界面。
 
-[![Version](https://img.shields.io/badge/version-3.51.0-blue.svg)]()
+[![Version](https://img.shields.io/badge/version-3.51.1-blue.svg)]()
 [![Platform](https://img.shields.io/badge/platform-Windows-green.svg)]()
 [![Tests](https://img.shields.io/badge/tests-79%20files%20green-brightgreen.svg)]()
 

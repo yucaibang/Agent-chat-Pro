@@ -62,14 +62,19 @@ function step7_checksums(info) {
 // 其余主进程模块仅 medium 混淆可被 AI 工具自动还原）：
 // BYTECODE_FILES 改为**动态派生 = 混淆清单全量**（scripts/obfuscate.cjs OBFUSCATE_FILES.medium
 // 为单一事实源——新主进程模块只要登记进混淆清单就自动进字节码+加密体体系，杜绝「登记了混淆
-// 没进字节码」的分层裸奔态）。排除集仅两类（机理硬约束，不随功能扩张）：
+// 没进字节码」的分层裸奔态）。排除集三类（机理硬约束，不随功能扩张）：
 //  ① bytecode-fallback.cjs —— 解密执行器本尊，loader 指向自身即循环；
-//  ② preload.cjs —— Electron contextBridge 沙箱限制（混淆/编码必白屏，v1 教训，混淆清单天然 skip）。
+//  ② preload.cjs —— Electron contextBridge 沙箱限制（混淆/编码必白屏，v1 教训，混淆清单天然 skip）；
+//  ③ markdown.cjs —— **v3.51.0 装机实锤**（ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING 渲染炸）：
+//     marked/sanitize-html 纯 ESM-only 只能动态 import()，而 .jsc 经 bytenode 在 vm 环境执行
+//     不带 importModuleDynamically 回调 → 动态 import() 必炸。明文/medium 混淆的 CommonJS 环境
+//     动态 import 原生可达，故本模块**退字节码、保 medium 混淆**（混淆不破坏 import() 语法）。
 // edition.cjs 留在派生集：bridge 形态覆写（step 前置 489 行）先于混淆与 .enc 编译，加密内容 = 覆写后产物，语义正确。
 const { OBFUSCATE_FILES } = require("./obfuscate.cjs");
 const BYTECODE_EXCLUDED = new Set([
   "src/main/bytecode-fallback.cjs",
   "src/main/preload.cjs",
+  "src/main/markdown.cjs",
 ]);
 const BYTECODE_FILES = (OBFUSCATE_FILES.medium || [])
   .map((relative) => `src/${relative}`)

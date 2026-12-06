@@ -35,6 +35,22 @@ function check(name, fn) {
   }
 }
 
+const asyncChecks = [];
+async function awaitCheck(name, fn) {
+  const p = (async () => {
+    try {
+      await fn();
+      passed += 1;
+      console.log(`  ✅ ${name}`);
+    } catch (error) {
+      failed += 1;
+      failures.push(`${name}: ${error.message}`);
+      console.log(`  ❌ ${name}: ${error.message}`);
+    }
+  })();
+  asyncChecks.push(p);
+}
+
 const read = (file) => fs.readFileSync(path.resolve(__dirname, file), "utf8");
 const styles = read("src/renderer/styles.css");
 const html = read("src/renderer/index.html");
@@ -42,14 +58,49 @@ const renderer = read("src/renderer/renderer.js");
 
 console.log("── ① 版本自洽 ──");
 
-check("版本滚动锚：package 3.51.0 + README 双徽章（version-3.51.0 + files=守门件数动态）", () => {
+function semverGe(a, b) {
+  const pa = String(a).split(".").map(Number);
+  const pb = String(b).split(".").map(Number);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) > (pb[i] || 0)) return true;
+    if ((pa[i] || 0) < (pb[i] || 0)) return false;
+  }
+  return true;
+}
+
+check("版本滚动锚：package ≥3.51.0 + README 双徽章（version ≥3.51.0 + files=守门件数动态）", () => {
+  // v3.51.1 起 semverGe 向后兼容锚（v3-50-3 D-7 写死版本 stale 教训同型——版本写死锚必 stale）
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "package.json"), "utf8"));
-  assert.strictEqual(pkg.version, "3.51.0", "package.json 应滚 3.51.0");
+  assert.ok(semverGe(pkg.version, "3.51.0"), `package.json version=${pkg.version} 应 ≥3.51.0`);
   const readme = fs.readFileSync(path.join(__dirname, "README.md"), "utf8");
-  assert.ok(readme.includes("version-3.51.0"), "README 版本徽章应滚 3.51.0");
+  const versionBadge = (readme.match(/version-(\d+\.\d+\.\d+)/) || [])[1];
+  assert.ok(versionBadge && semverGe(versionBadge, "3.51.0"), `README 版本徽章=${versionBadge || "缺"} 应 ≥3.51.0`);
   const files = fs.readdirSync(__dirname).filter((name) => /^test-.*\.cjs$/.test(name));
   const badgeMatch = readme.match(/tests-(\d+)%20files%20green/);
   assert.ok(badgeMatch && Number(badgeMatch[1]) === files.length, `README 测试徽章应=守门文件数（badge=${badgeMatch ? badgeMatch[1] : "缺"} files=${files.length}）`);
+});
+
+console.log("── ①.5 markdown.cjs 字节码豁免（v3.51.1 渲染炸修复守门）──");
+
+check("markdown.cjs 进 BYTECODE_EXCLUDED + 机理注记在案", () => {
+  const pipeline = fs.readFileSync(path.resolve(__dirname, "scripts/build-pipeline.cjs"), "utf8");
+  if (!pipeline.includes('"src/main/markdown.cjs"')) throw new Error("豁免集缺 markdown.cjs（动态 import 在 .jsc vm 环境必炸）");
+  if (!pipeline.includes("ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING")) throw new Error("豁免机理注记缺（装机实锤报错应注记在案）");
+});
+
+check("markdown.cjs 保留 medium 混淆（退字节码≠退混淆）", () => {
+  const obf = fs.readFileSync(path.resolve(__dirname, "scripts/obfuscate.cjs"), "utf8");
+  if (!obf.includes('"main/markdown.cjs"')) throw new Error("混淆清单应保留 main/markdown.cjs");
+  const { OBFUSCATE_FILES } = require("./scripts/obfuscate.cjs");
+  if (!(OBFUSCATE_FILES.medium || []).includes("main/markdown.cjs")) throw new Error("medium 数组缺 main/markdown.cjs（混淆覆盖守门会红）");
+});
+
+awaitCheck("renderMarkdown 明文真跑冒烟（动态 import 在 CommonJS 环境原生可达）", async () => {
+  const markdownModule = require("./src/main/markdown.cjs");
+  const html = await markdownModule.renderMarkdown("**加粗** _斜体_\n\n- 甲\n- 乙");
+  if (html.includes("加粗") === false && !html.includes("<strong>")) throw new Error("strong 渲染缺：" + html.slice(0, 80));
+  if (!html.includes("甲") || !html.includes("乙")) throw new Error("列表渲染缺：" + html.slice(0, 120));
+  if (/[<>](?!\/?(p|strong|em|ul|ol|li|br)\b)/.test(html.replace(/<\/?(p|strong|em|ul|ol|li|br)[^>]*>/g, ""))) throw new Error("未白名单标签出现=" + html.slice(0, 160));
 });
 
 console.log("── ② 三行 grid 重排 ──");
@@ -144,7 +195,8 @@ check("死类名不复用 + 录音态样式保留（旧锚）", () => {
   assert.ok(styles.includes(".voice-button.recording") && styles.includes("@keyframes voice-pulse"), "录音红态脉动样式在册");
 });
 
-(process.argv[1] === __filename ? (() => {
+(process.argv[1] === __filename ? (async () => {
+  await Promise.all(asyncChecks);
   console.log(`\n通过 ${passed} / 失败 ${failed}`);
   if (failed > 0) {
     failures.forEach((line) => console.log(`  ✗ ${line}`));
