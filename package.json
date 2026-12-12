@@ -63,6 +63,7 @@
         "to": "bridge",
         "filter": [
           "agent-sdk-bridge.mjs",
+          "bridge-tools.mjs",
           "package.json",
           "package-lock.json"
         ]
