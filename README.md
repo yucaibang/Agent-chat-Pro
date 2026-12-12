@@ -83,7 +83,7 @@
 
 **版本下载（任选其一）**：
 - GitHub Releases：https://github.com/yucaibang/Agent-chat-Pro/releases
-- 官网下载页（自动解析最新版直链）：https://agent-chatp.agent--orbit.com
+- 官网下载页（自动解析最新版直链）：https://agent-chat-pro.pages.dev
 - GitCode Releases（国内直连）：https://gitcode.com/xiaolaoyu/Agent-chat-Pro/releases
 
 > 下载后建议校验：安装包 SHA256 清单 `SHA256SUMS.txt` 随包交付（`certutil -hashfile "安装包名" SHA256`）。
