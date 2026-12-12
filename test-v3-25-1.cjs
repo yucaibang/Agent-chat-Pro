@@ -334,7 +334,8 @@ async function runVmSmokeTests() {
     assert.strictEqual(ticks.children.length, 5, "SSH 五挡五点");
     assert.strictEqual(labels.children.length, 5, "五条文案");
     assert.ok(ticks.children[3].classList.contains("active"), "medium（index3）active");
-    assert.ok(String(labels.children[0].style.color).includes("22, 101, 52"), "ECO 文案深绿（chips 渐进色语义保留）");
+    assert.strictEqual(labels.children[0].style.color, "", "ECO 文案轻灰（v3.53.1 收拢：渐进色语义终结，非 active 不落内联色）");
+    assert.strictEqual(labels.children[3].style.color, "#e5e7eb", "active 挡（medium）文案亮白（极简=只亮当前挡）");
     assert.strictEqual(labels.children[0].textContent, "ECO", "ECO 文案名");
     assert.strictEqual(labels.children[1].textContent, "默认", "默认挡文案名");
   });
@@ -375,7 +376,8 @@ async function runVmSmokeTests() {
       assert.strictEqual(ticks.children[i].style.left, lefts[i], `第 ${i} 刻度 calc 一致`);
       assert.strictEqual(labels.children[i].style.left, ticks.children[i].style.left, `第 ${i} 文案与刻度同几何（滑块在哪文字在哪）`);
     }
-    assert.strictEqual(labels.children[0].style.color, "rgb(22, 101, 52)", "ECO 文案深绿（渐进色语义）");
+    assert.strictEqual(labels.children[0].style.color, "", "ECO 文案轻灰（v3.53.1 收拢：渐进色语义终结）");
+    assert.strictEqual(labels.children[1].style.color, "#e5e7eb", "active 挡（关）文案亮白（渐变面板三色按钮同轮极简）");
     assert.strictEqual(String(labels.children[1].textContent), "关", "第 2 挡文案=profile 首挡 label（动态透传）");
     assert.strictEqual(String(labels.children[3].textContent), "Max", "末挡文案=profile 末挡 label");
     // 三挡场景同锚（v3.25.2 全表中心锚）：首挡 ECO/末挡 Max/中间关 文字中心都与刻度中心重合
@@ -440,13 +442,13 @@ async function runVmSmokeTests() {
 async function runSourceTests() {
   console.log("── C 组：源码切片与边界 ──");
 
-  await test("C1 thumb 正圆（v3.25.3 用户令 2026-10-27+批注图实锤：白色圆圈当滑动条，胶囊 26×14 撤销）+拖动手感与蓝绿描边保留", () => {
-    assert.ok(stylesSrc.includes("width: 24px; height: 24px; border-radius: 50%;"), "thumb 白圆 24px（v3.25.6 半圆直径 16→24 同步，批注图白色圆圈同形）");
+  await test("C1 thumb 正圆（v3.25.3 用户令 2026-10-27+批注图实锤；v3.53.1 收拢 16px 浮条）+拖动手感与蓝绿描边保留", () => {
+    assert.ok(stylesSrc.includes("width: 16px; height: 16px; border-radius: 50%;"), "thumb 白圆 16px（v3.53.1 收拢：24px 嵌轨圆→16px 浮条圆点，参考客户端单色滑块形态）");
     assert.ok(!stylesSrc.includes("border-radius: 9999px;"), "胶囊 9999px 组合清除（v3.24.3 六发形态终结）");
     assert.ok(stylesSrc.includes("半圆直径 16→24px"), "v3.25.6 半圆直径拉宽注释在册（CSS）");
     assert.ok(rendererSrc.includes("半圆直径 16→24px"), "v3.25.6 半圆直径拉宽注释在册（renderer）");
-    assert.ok(stylesSrc.includes("margin-top: 0;   /* thumb 24px = slider 高 24px，天然居中 */"), "圆 thumb 与轨道同径天然居中（无 -1px 偏移）");
-    assert.ok(stylesSrc.includes("border-radius: 12px;   /* v3.25.6 用户令「拉宽=半圆边的直径变大」：轨道高 16→24px、半圆直径 24、半径 12=thumb 半径（铁令半径相同） */"), "轨道端部全半圆 12px=thumb 半径（用户令「滑动框半径要和新滑动条相同」持续有效）");
+    assert.ok(stylesSrc.includes("margin-top: -3px;"), "16px 圆浮于 10px 细条=中线重合修正（上下各浮出 3px；v3.53.1 收拢，替代旧同径嵌轨 margin 0）");
+    assert.ok(stylesSrc.includes("border-radius: 5px;   /* v3.53.1 用户令「渐变条收单色细条」"), "轨道端部 5px 全半圆=细条半高（替代旧 24px 粗条 12px 半圆；细条化同轮改几何）");
     assert.ok(stylesSrc.includes(".think-slider::-webkit-slider-thumb:active { transform: scale(1.18); }"), "拖动放大保留");
     assert.ok(stylesSrc.includes(".think-slider.blue::-webkit-slider-thumb:active { box-shadow: 0 0 0 3px rgba(56, 120, 240, .22), 0 0 14px rgba(56, 120, 240, .42); }"), "蓝系双层光环（近环+远溢；v3.25.1 配色追改=提取纯蓝 #3878f0 即 rgb(56,120,240)）");
     assert.ok(stylesSrc.includes(".think-slider.eco::-webkit-slider-thumb:active { box-shadow: 0 0 0 3px rgba(22, 163, 74, .22), 0 0 14px rgba(22, 163, 74, .42); }"), "绿系双层光环同步");
@@ -457,14 +459,14 @@ async function runSourceTests() {
       stylesSrc.indexOf("::-webkit-slider-thumb:hover") < stylesSrc.indexOf("::-webkit-slider-thumb:active { box-shadow"),
       "hover 规则在 :active 之前声明（按住时双层光环覆盖 hover 弱光）"
     );
-    assert.ok(stylesSrc.includes("linear-gradient(90deg, #f8fafc 0%, #9db4f7 34%, #3878f0 67%, #1e3a8a 100%)"), "填充层纯蓝渐变（提取色 #3878f0 主调）");
-    assert.ok(!stylesSrc.includes("#7dd3fc") && !stylesSrc.includes("#0c4a6e"), "旧 sky 蓝族渐变端点清除");
+    assert.ok(stylesSrc.includes("linear-gradient(90deg, var(--fill-color, #3878f0), var(--fill-color, #3878f0))"), "填充段单色主题（v3.53.1 收拢：四阶白蓝渐变终结，#3878f0 主族降级为主题变量缺省值）");
+    assert.ok(!stylesSrc.includes("#7dd3fc") && !stylesSrc.includes("#0c4a6e") && !stylesSrc.includes("#9db4f7"), "旧渐变端点字面全清零（sky 蓝族+白蓝四阶端点，值不再留痕）");
   });
 
   await test("C2 轨道刻度层结构与文案绝对定位对齐（垂直对齐实锤：ticks 层与 slider 盒同高）", () => {
     assert.ok(indexSrc.includes('<div class="think-track-wrap">') && indexSrc.includes('<div class="think-ticks" id="think-ticks"'), "index.html 轨道包裹层+刻度层骨架");
-    assert.ok(stylesSrc.includes(".think-slider {\n  -webkit-appearance: none; appearance: none;\n  width: 100%; height: 24px; border-radius: 12px; margin: 4px 0 10px;"), "slider 高 24px（v3.25.6 半圆直径 24）+端部圆角 12px 全半圆+margin 4/10（v3.25.4 拉长保留）");
-    assert.ok(stylesSrc.includes(".think-ticks { position: absolute; top: 4px; bottom: 10px; left: 0; right: 0; pointer-events: none; z-index: 1; }"), "刻度层 top/bottom 与 slider margin 4/10 联动+层序 z1（inset:0 形态清除）");
+    assert.ok(stylesSrc.includes(".think-slider {\n  -webkit-appearance: none; appearance: none;\n  width: 100%; height: 10px; border-radius: 5px; margin: 6px 0 8px;"), "slider 高 10px（v3.53.1 收拢细条）+端部圆角 5px 全半圆+margin 6/8（刻度点/文案几何不变）");
+    assert.ok(stylesSrc.includes(".think-ticks { position: absolute; top: 6px; bottom: 8px; left: 0; right: 0; pointer-events: none; z-index: 1; }"), "刻度层 top/bottom 与 slider margin 6/8 联动+层序 z1（v3.53.1 随细条化同步；inset:0 形态清除）");
     assert.ok(!stylesSrc.includes(".think-ticks { position: absolute; inset: 0;"), "inset:0 形态清除（垂直偏移源）");
     assert.ok(stylesSrc.includes(".think-tick.eco"), "eco 刻度点绿系");
     assert.ok(stylesSrc.includes("transform: translateX(-50%)"), "文案中心锚定（对齐刻度）");
@@ -488,12 +490,13 @@ async function runSourceTests() {
   await test("C2b 层序三分：轨道渐变(z0::before) < 刻度点(z1) < 原生 thumb(z2) + 变量落 wrap", () => {
     const before = stylesSrc.slice(stylesSrc.indexOf(".think-track-wrap::before"), stylesSrc.indexOf(".think-slider {"));
     assert.ok(before.includes("z-index: 0;") && before.includes("background-image:"), "轨道渐变层（z0）承载三重背景");
-    assert.ok(before.includes("var(--fill, 0%) 100%, var(--eco, 0%) 100%"), "--fill/--eco 变量消费在 ::before（继承 wrap）");
-    assert.ok(stylesSrc.includes(".think-ticks { position: absolute; top: 4px; bottom: 10px; left: 0; right: 0; pointer-events: none; z-index: 1; }"), "刻度层 z1（夹轨道与 thumb 之间；v3.25.4 margin 4/10 联动）");
+    assert.ok(before.includes("background-size: var(--fill, 0%) 100%;"), "--fill 单变量消费在 ::before（继承 wrap；v3.53.1 收拢=单色细条，多变量三重背景终结）");
+    assert.ok(!before.includes("var(--eco"), "--eco 消费位清除（v3.53.1 渐进色终结；renderSliderTheme 注入位同步清）");
+    assert.ok(stylesSrc.includes(".think-ticks { position: absolute; top: 6px; bottom: 8px; left: 0; right: 0; pointer-events: none; z-index: 1; }"), "刻度层 z1（夹轨道与 thumb 之间；v3.53.1 margin 6/8 联动）");
     const sliderRule = stylesSrc.slice(stylesSrc.indexOf(".think-slider {"), stylesSrc.indexOf(".think-slider:disabled"));
     assert.ok(sliderRule.includes("background: none;") && sliderRule.includes("z-index: 2;"), "slider 背景清空+thumb 层提到刻度上（z2）");
     assert.ok(!stylesSrc.includes(".think-slider.eco { --eco: 100%; }"), "旧 --eco class 规则清除（变量走 renderSliderTheme 显式落 wrap）");
-    const rst = rendererSrc.slice(rendererSrc.indexOf("const renderSliderTheme"), rendererSrc.indexOf("const THINK_CHIP_RAMP"));
+    const rst = rendererSrc.slice(rendererSrc.indexOf("const renderSliderTheme"), rendererSrc.indexOf("const renderTrackMarks"));  // v3.53.1：THINK_CHIP_RAMP 已删，slice 终点锚后移到 renderTrackMarks
     assert.ok(rst.includes("slider.parentElement || slider") && rst.includes('wrap.style.setProperty'), "renderSliderTheme 变量落 wrap（伪元素继承）");
     assert.ok(!rendererSrc.includes('translateX(0)"') && !rendererSrc.includes('translateX(-100%)"'), "贴端三态条件全清除（v3.25.1 位移根因）");
     assert.ok(rendererSrc.includes('label.style.transform = "translateX(-50%)"'), "全表恒中心锚（一点一写）");
@@ -556,9 +559,11 @@ async function runVersionTests() {
     const badge = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
     assert.ok(badge.includes(`version-${pkg.version}-blue`), "README badge 与 package.json 版本一致");
   });
-  await test("D2 README badge 同步", () => {
-    assert.ok(rendererSrc.includes("v3.25.6（用户令"), "renderer.js v3.25.6 注释在册");
-    assert.ok(stylesSrc.includes("v3.25.6 用户令「拉宽=半圆边的直径变大」"), "styles.css v3.25.6 注释在册");
+  await test("D2 版本注释在册（历史锚持续有效 + 每轮几何改版留痕）", () => {
+    assert.ok(rendererSrc.includes("v3.25.6（用户令"), "renderer.js v3.25.6 注释在册（thinkMarkLefts 头）");
+    assert.ok(stylesSrc.includes("v3.25.6（用户令 2026-10-29「我说了是拉宽"), "styles.css v3.25.6 注释在册（头注释块历史段）");
+    assert.ok(stylesSrc.includes("v3.53.1（用户令「渐变条收单色细条」"), "styles.css v3.53.1 收拢推翻注在册（三重渐变 24px 粗条终结）");
+    assert.ok(rendererSrc.includes("v3.53.1 收拢：THINK_CHIP_RAMP"), "renderer.js v3.53.1 收拢留痕注在册（插值表删除）");
   });
 }
 

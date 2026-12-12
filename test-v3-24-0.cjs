@@ -660,8 +660,9 @@ async function runV3242Tests() {
     assert.ok(rendererSrc.includes("const renderSliderTheme = (slider, levels) => {"), "轨道主题 helper");
     assert.ok(rendererSrc.includes('slider.classList.add("eco")') && rendererSrc.includes('slider.classList.add("blue")'), "eco/blue 双主题类切换");
     assert.ok(rendererSrc.includes('wrap.style.setProperty("--fill"'), "--fill 填充变量（蓝系按滑距；v3.25.2 层序修复：变量落 wrap 供 ::before 继承，eco/blue 类仍挂 slider）");
-    assert.ok(rendererSrc.includes("const THINK_CHIP_RAMP = [[203, 213, 225], [157, 180, 247], [56, 120, 240], [30, 58, 138]];"), "chips 蓝系四阶渐变表（v3.25.1 配色：纯蓝 #3878f0 族）");
-    assert.ok(rendererSrc.includes('label.style.color = level.id === "eco" ? "rgb(22, 101, 52)" : chipColor(index, levels.length);'), "文案渐进色沿用（v3.25.1 renderChips→renderTrackMarks，eco=深绿语义不变）");
+    assert.ok(!rendererSrc.includes("const THINK_CHIP_RAMP") && !rendererSrc.includes("const chipColor"), "蓝系四阶插值表与 chipColor 全清除（v3.53.1 收拢：渐进色终结——「每个挡都想被看见」的堆砌改为极简）");
+    assert.ok(rendererSrc.includes('label.style.color = index === activeIndex ? "#e5e7eb" : "";'), "文案色 active 亮白/默认轻灰走 CSS（v3.53.1 收拢=只亮当前挡）");
+    assert.ok(rendererSrc.includes('wrap.style.setProperty("--fill-color"'), "--fill-color 单色主题变量落 wrap（默认/蓝 #3878f0、eco #16a34a；v3.53.1 单色细条）");
     assert.ok(rendererSrc.includes("slider.oninput = () => { renderSliderTheme(slider, levels); syncMarkActive(ticksRow, levelsRow, Number(slider.value));"), "oninput 即时换色+刻度 active 同步（v3.25.1；顶行英文标拖挡即时重拼追加）");
     assert.ok(rendererSrc.includes("slider.onchange = () => { applyChoice(levels[Number(slider.value)].id); maybeShowThinkEgg(levels, Number(slider.value)); };"), "onchange 落盘+彩蛋（云/SSH 同款）");
     assert.strictEqual(rendererSrc.split("slider.onchange = () => { applyChoice(levels[Number(slider.value)].id); maybeShowThinkEgg(levels, Number(slider.value)); };").length - 1, 2, "云端与 SSH 分支都挂接");
@@ -676,14 +677,15 @@ async function runV3242Tests() {
     assert.ok(stylesSrc.includes(".think-egg.show { opacity: 1; transform: translateY(0); }"), "淡入淡出样式");
   });
 
-  await test("W6 三层渐变轨道 CSS（用户拍板：蓝系白→浅蓝→蓝→深蓝 / eco 绿系深绿→白带颗粒 / 粗条+动画）", () => {
-    assert.ok(stylesSrc.includes("linear-gradient(90deg, #f8fafc 0%, #9db4f7 34%, #3878f0 67%, #1e3a8a 100%)"), "①蓝系填充层（白→浅蓝→纯蓝→深蓝；v3.25.1 配色换 Codex 图提取纯蓝 #3878f0）");
-    assert.ok(stylesSrc.includes("radial-gradient(rgba(134, 239, 172, .5) 1px, transparent 1.4px)"), "②eco 浅绿颗粒层（repeat 平铺）");
-    assert.ok(stylesSrc.includes("linear-gradient(90deg, #14532d 0%, #16a34a 32%, #86efac 62%, #f0fdf4 100%)"), "③eco 整轨渐变层（深绿→绿→浅绿→白）");
-    assert.ok(stylesSrc.includes("background-size: var(--fill, 0%) 100%, var(--eco, 0%) 100%, var(--eco, 0%) 100%;"), "三变量控长显隐");
+  await test("W6 单色细条轨道 CSS（v3.53.1 收拢：用户令「渐变条收单色细条」——三重渐变 24px 粗条终结，参考客户端单色滑块美学）", () => {
+    assert.ok(stylesSrc.includes("background-image: linear-gradient(90deg, var(--fill-color, #3878f0), var(--fill-color, #3878f0));"), "填充段=单色主题（--fill-color 由 renderSliderTheme 按蓝 #3878f0/绿 #16a34a 落 wrap）");
+    assert.ok(!stylesSrc.includes("#f8fafc") && !stylesSrc.includes("#1e3a8a") && !stylesSrc.includes("#14532d") && !stylesSrc.includes("#86efac") && !stylesSrc.includes("#f0fdf4"), "三重渐变蓝绿五字面全清零（渐进色终结，值不再留痕）");
+    assert.ok(!stylesSrc.includes("radial-gradient"), "eco 颗粒层清除（细条内铺 1px 颗粒=噪点堆砌）");
+    assert.ok(stylesSrc.includes("background-size: var(--fill, 0%) 100%;"), "单变量控填充长（--fill 落 wrap）");
+    assert.ok(!stylesSrc.includes("var(--eco"), "--eco 消费位清除（v3.53.1 单色化；renderSliderTheme 注入位同步清）");
     assert.ok(stylesSrc.includes("transition: background-size .22s ease;"), "滑动过渡动画（Chromium 原生）");
-    assert.ok(!stylesSrc.includes(".think-slider.eco { --eco: 100%; }"), "旧 --eco class 规则清除（v3.25.2 层序修复：--eco 由 renderSliderTheme 显式设 wrap，::before 消费）");
-    assert.ok(stylesSrc.includes("height: 24px; border-radius: 12px;"), "粗条轨道（v3.25.3 加粗 16px→v3.25.6 拉宽 24px+端部 12px 全半圆收口）");
+    assert.ok(!stylesSrc.includes(".think-slider.eco { --eco: 100%; }"), "旧 --eco class 规则清除（持续有效）");
+    assert.ok(stylesSrc.includes("height: 10px; border-radius: 5px;"), "细条轨道（v3.53.1 收拢：v3.25.6 24px 粗条→10px 单色细条+端部 5px 全半圆收口）");
     assert.ok(stylesSrc.includes(".think-slider::-webkit-slider-thumb:active { transform: scale(1.18); }"), "拖动放大手感");
     assert.ok(stylesSrc.includes(".composer-mode-popup") && stylesSrc.includes("width: 460px;"), "面板加宽（220→300→350→460 定宽，v3.25.5 硬拉）");
   });
@@ -713,8 +715,8 @@ async function runV3243Tests() {
   });
 
   await test("X2 thumb 随 v3.25.3 终定正圆（用户令 2026-10-27「我想让滑动条是圆的」+批注图白色圆圈实锤：胶囊 26×14 终结）", () => {
-    assert.ok(stylesSrc.includes("width: 24px; height: 24px; border-radius: 50%;"), "thumb 白圆 24px（直径=轨道半圆直径 24px，用户令「半径相同」+v3.25.6 拉宽）");
-    assert.ok(stylesSrc.includes("margin-top: 0;"), "24px 圆与 24px 轨道同径天然居中（无 -1px 偏移）");
+    assert.ok(stylesSrc.includes("width: 16px; height: 16px; border-radius: 50%;"), "thumb 白圆 16px（v3.53.1 收拢：24px 嵌轨圆收 16px 浮条圆点，参考客户端单色滑块形态）");
+    assert.ok(stylesSrc.includes("margin-top: -3px;"), "16px 圆浮于 10px 细条=中线重合修正（上下各浮出 3px，替代旧同径嵌轨 margin 0）");
     assert.ok(!stylesSrc.includes("border-radius: 9999px;"), "胶囊 9999px 组合清除（.think-tick 4px 不连坐）");
     assert.ok(stylesSrc.includes(".think-slider::-webkit-slider-thumb:active { transform: scale(1.18); }"), "拖动放大手感保留");
     assert.ok(stylesSrc.includes(".think-slider.blue::-webkit-slider-thumb { border-color: #3878f0; }") && stylesSrc.includes(".think-slider.eco::-webkit-slider-thumb { border-color: #16a34a; }"), "蓝绿双系描边保留（蓝系=提取纯蓝 #3878f0）");

@@ -300,8 +300,9 @@ const test = async (label, fn) => {
   });
 
   console.log("── 交付链锚 ──");
-  await test("package.json：version 3.53.0/robotjs 依赖/asarUnpack robotjs/bridge extraResources 四件", () => {
-    assert.strictEqual(pkg.version, "3.53.0");
+  await test("package.json：version ≥3.53.0（52-x rank 惯例：后续 bump 免手改守门）/robotjs 依赖/asarUnpack robotjs/bridge extraResources 四件", () => {
+    const rank = String(pkg.version).split(".").reduce((sum, part) => sum * 1000 + Number(part), 0);
+    assert.ok(rank >= 3 * 1_000_000 + 53 * 1000, `版本 ≥3.53.0，实 ${pkg.version}`);
     assert.ok(pkg.dependencies.robotjs, "robotjs 依赖在案");
     assert.ok((pkg.dependencies.robotjs || "").startsWith("^0.9"), "robotjs 锁 0.9.x");
     const unpack = pkg.build.asarUnpack || [];
@@ -310,8 +311,8 @@ const test = async (label, fn) => {
     assert.ok(bridgeRes, "extraResources 桥资源段在案");
     assert.ok(bridgeRes.filter.includes("bridge-tools.mjs"), "桥 extraResources filter 必含 bridge-tools.mjs（装机实锤：漏则远端桥端拿不到桥面件——12 件 MCP 挂不上）");
   });
-  await test("README badge 版本滚更", () => {
-    assert.ok(readme.includes("badge/version-3.53.0-blue"), "README 版本 badge");
+  await test("README badge 与 package.json 版本同步（25-1 D1 同款——bump 同轮双面改）", () => {
+    assert.ok(readme.includes(`badge/version-${pkg.version}-blue`), "README 版本 badge 同步");
   });
 
   console.log(failed ? `\n❌ 未通过 ${failed} 项` : "\n🎉 v3.53.0 守门全绿");
