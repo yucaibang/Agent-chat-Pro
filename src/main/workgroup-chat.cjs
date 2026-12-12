@@ -29,7 +29,7 @@ const { runCustomCli } = require("./custom-cli.cjs");
 const { sendCloudChat, accumulateUsage } = require("./cloud-chat.cjs");
 // v3.37.0 群成员「各自干活」：云端成员轮接工作工具循环（推理走成员模型，工具在本机工作目录执行）——
 // 用户实锤：群成员默认落成纯聊天（无工具无环境），「我想让他们各自干活，而他们说他们不知道我电脑是什么系统」
-const { toolDefinitions, executeToolCall, ASK_USER_HINT, ASK_USER_TIMEOUT, ASK_USER_STOPPED } = require("./cloud-tools.cjs");
+const { toolDefinitions, executeToolCall, ASK_USER_HINT, ASK_USER_TIMEOUT, ASK_USER_STOPPED, normalizeAskOption } = require("./cloud-tools.cjs");
 const { collapseRepetition } = require("./repetition-guard.cjs");
 const { appendPlanConvention } = require("./plan-convention.cjs");
 const pool = require("./agent-pool.cjs");
@@ -240,10 +240,11 @@ async function runCloudMemberTurn(ctx, agent, input, group, rosterNames) {
         let output;
         if (call.name === "ask_user") {
           const q = String(card.input?.question || "").trim();
+          // v3.52.1 同单聊修复：对象数组 options 归一化（旧 String(option) → "[object Object]"）
           const options = (Array.isArray(card.input?.options) ? card.input.options : [])
-            .map((option) => String(option || "").trim()).filter(Boolean).slice(0, 4);
+            .map(normalizeAskOption).filter(Boolean).slice(0, 4);
           if (!q || options.length < 2) {
-            output = "ask_user 参数不完整（question 必填且 options 至少 2 项）。请改用正文直接向群友/用户说明。";
+            output = "ask_user 参数不完整（question 必填且 options 至少 2 条可读选项，options 必须是字符串数组——若你填了对象数组请改为字符串数组：每个选项仅需一句话名称）。请改用正文直接向群友/用户说明。";
           } else {
             ctx.emit(requestId, { type: "ask-user", callId: call.id, question: q, options });
             const answer = await ctx.deps.askUserRegistry.wait(requestId, call.id, q, options);

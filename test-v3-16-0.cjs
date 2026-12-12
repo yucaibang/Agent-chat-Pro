@@ -137,9 +137,19 @@ async function runCspTests() {
     assert.ok(!match[1].includes("https:"), "connect-src 不得包含 https:");
   });
 
-  await test("CSP 回归基线：default/script/style-src 仍为 'self'，无 unsafe-inline", () => {
-    assert.ok(!/default-src[^"]*unsafe-inline/.test(indexSrc), "不得出现 unsafe-inline");
-    assert.ok(/script-src 'self'/.test(indexSrc) && /style-src 'self'/.test(indexSrc) && /default-src 'self'/.test(indexSrc));
+  await test("CSP 基线（v3.53.0 演进）：default/script-src 禁 unsafe-inline；style-src 'self' 'unsafe-inline'（行内图表样式）", () => {
+    // v3.53.0：visual-renderer 图表挂载需要行内 style——style-src 放宽为 'self' 'unsafe-inline'；
+    // 原单正则 /default-src[^"]*unsafe-inline/ 会跨段误吸 style-src 放行——改为按 directive 逐段解析
+    const csp = (indexSrc.match(/Content-Security-Policy"[^>]*content="([^"]*)"/) || [])[1] || "";
+    const dirs = {};
+    for (const seg of String(csp).split(";")) {
+      const t = seg.trim();
+      if (t) dirs[t.split(/\s+/)[0]] = t;
+    }
+    assert.ok((dirs["default-src"] || "") === "default-src 'self'", "default-src 'self'");
+    assert.strictEqual(dirs["script-src"], "script-src 'self'", "script-src 仍锁 'self'");
+    assert.ok(!(dirs["script-src"] || "").includes("unsafe-inline") && !(dirs["default-src"] || "").includes("unsafe-inline"), "脚本/默认面禁 unsafe-inline");
+    assert.strictEqual(dirs["style-src"], "style-src 'self' 'unsafe-inline'", "style-src 演进面（行内样式仅此一路）");
   });
 }
 

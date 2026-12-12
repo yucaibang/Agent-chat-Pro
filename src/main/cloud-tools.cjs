@@ -64,6 +64,27 @@ const ASK_USER_TIMEOUT = "__timeout__";
 const ASK_USER_STOPPED = "__stopped__";
 
 /**
+ * v3.52.1 ask_user 选项归一化（装机实锤修复：部分服务商返回的 options 是对象数组
+ *  [{label:"…",description:"…"}]，旧 String(option) 直接产出 "[object Object]" 且 length 校验
+ *  照样通过 → 选择卡三个按钮全渲染 [object Object]、点选回填「用户选择：[object Object]」AI 也看不懂）。
+ *  归一化规则：字符串/数字/布尔原样转串；对象依次取常见名称字段（label/text/option/name/title/
+ *  value/answer/content/desc/description）第一个可读值；完全不可读返回 ""（调用方 filter 后
+ *  不足 2 条 → 走「参数不完整」回填，AI 收到提示可重试或改正文说明，界面永不再出 [object Object]）。
+ */
+function normalizeAskOption(option) {
+  if (typeof option === "string") return option.trim();
+  if (typeof option === "number" || typeof option === "boolean") return String(option);
+  if (option && typeof option === "object") {
+    for (const key of ["label", "text", "option", "name", "title", "value", "answer", "content", "desc", "description"]) {
+      const value = option[key];
+      if (typeof value === "string" && value.trim()) return value.trim();
+      if (typeof value === "number" || typeof value === "boolean") return String(value);
+    }
+  }
+  return "";
+}
+
+/**
  * v3.24.0 AI 选择题提问应答注册表：
  * 工具循环遇 ask_user 工具调用 → wait(requestId, callId, question, options) 发事件并悬等；
  * 渲染层气泡点选 → IPC ask-user:answer → answer(callId, label) resolve；
@@ -114,6 +135,8 @@ function createAskUserRegistry(timeoutMs = 480000) {
 
 /** v3.24.0 AI 选择题提问约定（拼进云端 system prompt：让 AI 知道何时用 ask_user） */
 const ASK_USER_HINT = "\n\n【向用户提问的约定】当任务需要用户在有限选项中做决策（选方案/确认操作/补关键信息）时，且仅当确实需要时，调用 ask_user 工具向用户提出单选问题：question 一句话说明要决策什么，options 提供 2~4 个互斥选项（每个是简短选项名，可带一句话说明用「——」衔接）。不要在正文里罗列选项替代提问；用户选择后你会收到工具结果，再继续任务。";
+/* v3.53.0 可视化渲染位：教模型在合适时机输出图示块（消息区自动渲染；失败自动回退源码，模型无需兜底） */
+const VISUAL_HINT = "\n\n【图示输出的约定（加分项，不强求）】当内容用图更清楚时，优先输出可渲染的图示块而不是纯文字描述，两种块：①流程图/时序图/状态图等用 ```mermaid 代码块（标准 Mermaid 语法，如 graph TD / sequenceDiagram）；②数据图表（柱线饼散点雷达等）用 ```echarts 代码块（内容是单个合法 JSON，值为完整 ECharts option 配置对象，含 series/xAxis 等必要字段，不要裹引号外层）。块前给一两句说明，块后不再重复同样内容；语法必须完整可解析，不确定语法时宁可不用。桌面软件没有联网渲染需求，不要输出第三方图表占位链接。";
 
 /** v3.50.0 技能自生长约定（拼进云端 system prompt：教 AI 何时建议沉淀技能/口令/判断词汇）。
  *  与 ask_user 同款约定块路：AI 输出 ```save_skill 块 → 渲染层沉淀卡 → 用户确认落库。
@@ -121,7 +144,7 @@ const ASK_USER_HINT = "\n\n【向用户提问的约定】当任务需要用户�
 const SAVE_SKILL_HINT = "\n\n【技能沉淀的约定（谨慎使用）】当你识别到本次对话中存在值得长期复用的东西时，可以在任务收尾输出一个 ```save_skill 语言标记的代码块建议用户沉淀（用户确认后才会保存，不会自动生效）。三种类型：kind=skill 记「怎么做某类事的方法/流程/经验」（content 写清楚步骤与要点）；kind=shortcut 记「用户可反复使用的指令模板」（content 写完整指令文本，用户以后从快捷面板一键填入）；kind=preference 记「用户希望你长期遵守的偏好/习惯约定」（content 写成短句，如「写脚本前先备份原文件」）。块格式：首行 JSON（{kind,name,content}），kind/name/content 三字段必填，name 简短（≤20 字），content 精炼（≤800 字）。使用约束：同一段对话至多建议一次；任务失败或不完整收尾不提；只在确实高复用价值时提，绝不滥用；闲聊不提。";
 
 /** 返回 OpenAI tools 格式定义；allowCommand=false 时不注册 run_command */
-function toolDefinitions(allowCommand) {
+function toolDefinitions(allowCommand, desktopControlEnabled = false) {
   const tools = [
     {
       // v3.24.0 AI 选择题提问：聊天气泡内嵌选择题卡片，用户点选后作为工具结果回传继续工具循环
@@ -330,8 +353,51 @@ function toolDefinitions(allowCommand) {
           required: ["action"]
         }
       }
+    },
+    {
+      // v3.53.0 内置知识库（应用自带检索：FTS5 trigram + 向量双路 RRF 融合，与沙箱无关——本机能力）
+      type: "function",
+      function: {
+        name: "knowledge_search",
+        description: "在用户内置知识库中检索资料。知识库是应用维护的本地文档库（用户放入 .md/.txt 的参考资料、笔记、文档）。返回与问题最相关的片段和出处文件。适用于：回答涉及用户资料/内部文档/已有笔记的问题前先查这里。没有命中的内容不要编造。",
+        parameters: {
+          type: "object",
+          properties: {
+            query: { type: "string", description: "检索问题或关键词（自然语言短语，如「春节放假安排」「机房空调维护步骤」）" },
+            k: { type: "integer", description: "返回条数（默认 6，上限 20）" }
+          },
+          required: ["query"]
+        }
+      }
     }
   ];
+  if (desktopControlEnabled) {
+    tools.push({
+      // v3.53.0 桌面控制（robotjs N-API——截屏/点按/键入/滚动；写类动作需用户桌面级授权弹窗，TTL 10 分钟）
+      type: "function",
+      function: {
+        name: "desktop_control",
+        description: "在用户桌面执行有限的键鼠操作：截屏、鼠标点击（坐标）、输入文本、按键（如 F5 / enter / ctrl+a）、滚动。适用于：操控本机桌面应用、点击确认弹窗、简单桌面自动化。写类动作（点击/输入/按键/滚动）每次会话首次执行需要用户在弹窗中授权（10 分钟内同会话免重复授权）。禁止用于绕过用户授权或执行破坏性操作；系统键（win/meta）与组合键白名单强制限制。",
+        parameters: {
+          type: "object",
+          properties: {
+            action: { type: "string", description: "screenshot(截主屏存工作目录) / click(点按坐标) / type_string(输入文本) / type_key(按键) / scroll(滚轮)" },
+            x: { type: "integer", description: "click 的屏幕横坐标（像素）" },
+            y: { type: "integer", description: "click 的屏幕纵坐标（像素）" },
+            button: { type: "string", description: "click 的鼠标键：left（默认）/ right / middle" },
+            double_click: { type: "boolean", description: "click 是否双击（默认 false）" },
+            text: { type: "string", description: "type_string 的输入内容（≤2000 字符；非 ASCII 受键盘布局限制）" },
+            key: { type: "string", description: "type_key 的按键名（如 a / enter / f5 / escape；单个键，禁 win/meta 等系统键）" },
+            modifiers: { type: "array", items: { type: "string" }, description: "type_key 的组合键（仅 control/shift/alt，如 [\"control\",\"a\"]）" },
+            dx: { type: "integer", description: "scroll 的横向步数（负=向左）" },
+            dy: { type: "integer", description: "scroll 的纵向步数（正=向下，负=向上）" },
+            path: { type: "string", description: "screenshot 的保存文件名（工作目录内相对路径，省略=desktop-<时间戳>.png）" }
+          },
+          required: ["action"]
+        }
+      }
+    });
+  }
   if (allowCommand) {
     tools.push({
       type: "function",
@@ -1203,9 +1269,15 @@ async function executeToolCall(call, context) {
       case "browser_control": // v3.52.0：浏览器窗口是 ACP 本机能力，与沙箱无关（截图等落盘走 ACP 本机工作目录，executor 内部持有）
         if (!context?.browserExecutor?.run) throw new Error("浏览器操作能力未就绪。");
         return context.browserExecutor.run(args);
-      case "run_command":
+      case "knowledge_search": // v3.53.0：知识库是 ACP 本机能力（主进程检索），与沙箱无关；只读不落盘
+        if (!context?.knowledgeSearch?.run) throw new Error("知识库检索能力未就绪。");
+        return context.knowledgeSearch.run(args);
+      case "desktop_control": // v3.53.0：桌面控制是 ACP 本机能力（robotjs），沙箱容器无桌面——仅本机开启时注册
+        if (!context?.desktopExecutor?.run) throw new Error("桌面控制能力未就绪或未开启。");
+        return context.desktopExecutor.run(args);
+      case "run_command": // v3.53.0（沙箱命令走 docker exec sh -c；case 体曾被本轮 Edit 事故吞为 fall-through——回归测试抓回补上）
         if (!context?.allowCommand) throw new Error("命令执行未开启。请在设置中开启「允许执行命令」（有安全风险）。");
-        return sandboxRunCommand(executor, args);
+        return sandboxRunCommand(context.sandboxExecutor, args);
       default:
         throw new Error(`未知工具：${name}`);
     }
@@ -1229,6 +1301,12 @@ async function executeToolCall(call, context) {
     case "browser_control": // v3.52.0（浏览器窗口是 ACP 本机能力，与沙箱无关——两分支同路；workdir 由 main.cjs 注入端闭包持有）
       if (!context?.browserExecutor?.run) throw new Error("浏览器操作能力未就绪。");
       return context.browserExecutor.run(args);
+    case "knowledge_search": // v3.53.0（知识库是 ACP 本机能力，与沙箱无关——两分支同路）
+      if (!context?.knowledgeSearch?.run) throw new Error("知识库检索能力未就绪。");
+      return context.knowledgeSearch.run(args);
+    case "desktop_control": // v3.53.0（桌面控制是 ACP 本机能力——仅本机开启时注册；写类动作 desktop-agent 内再过授权）
+      if (!context?.desktopExecutor?.run) throw new Error("桌面控制能力未就绪或未开启。");
+      return context.desktopExecutor.run(args);
     case "run_command":
       if (!context?.allowCommand) throw new Error("命令执行未开启。请在设置中开启「允许执行命令」（有安全风险）。");
       return toolRunCommand(args, workdir);
@@ -1250,6 +1328,7 @@ module.exports = {
   SEARCH_SOURCES,
   collectCandidateFiles,
   createAskUserRegistry,
+  normalizeAskOption,
   ASK_USER_TIMEOUT,
   ASK_USER_STOPPED,
   executeToolCall,

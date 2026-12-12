@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import readline from "node:readline";
 import { query } from "@anthropic-ai/claude-agent-sdk";
+// v3.53.0 桥面工具注入（in-process MCP）：12 件 ACP 工具以 acptools server 挂进桥面，全转发主进程
+import { createBridgeToolsServer } from "./bridge-tools.mjs";
 
-const PROTOCOL_VERSION = 1;
+const PROTOCOL_VERSION = 1; // v3.53.0 协议 v2 增量消息（acp_tool_call/Result）不升版本号——旧端收到未知 type 自行忽略
 const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 const permissions = new Map();
 let startConfig;
@@ -10,6 +12,8 @@ let activeQuery;
 let interruptPending = false;
 let turnDelivered = false;
 let forceCloseTimer;
+// v3.53.0 桥面工具（in-process acptools server + 挂起调用结算）
+let bridgeToolsRuntime = null;
 
 const FORCE_CLOSE_AFTER_INTERRUPT_MS = 1_500;
 
@@ -125,6 +129,12 @@ async function handleControl(value) {
   }
   if (value.type === "permission_result") {
     settlePermission(String(value.id || ""), value.decision === "allow" ? "allow" : "deny");
+    return;
+  }
+  if (value.type === "acp_tool_result") { // v3.53.0 桥面工具结果回写（主进程 executeToolCall 真跑后）
+    if (!bridgeToolsRuntime?.settle(value)) {
+      emit({ type: "bridge_protocol_error", message: `acp_tool_result 无匹配挂起调用：${String(value?.id || "")}` });
+    }
     return;
   }
   if (value.type === "interrupt") {
@@ -249,6 +259,21 @@ async function main() {
   };
   if (!automatic) options.canUseTool = requestPermission;
 
+  // ── v3.53.0 桥面工具注入（in-process MCP）：主进程显式 bridgeTools:true 才挂——旧客户端不发该
+  // 字段（默认不挂，桥照旧走 CLI 原生工具）；旧桥收 bridgeTools 字段同样忽略（零破坏）。
+  // 工具面 12 件全转发：handler 只 emit {type:"acp_tool_call"} 等主进程结果（settle），真跑在主进程。
+  if (start.bridgeTools === true) {
+    try {
+      bridgeToolsRuntime = createBridgeToolsServer({ emit, timeoutMs: Number(start.bridgeToolTimeoutMs) });
+      options.mcpServers = { acptools: bridgeToolsRuntime.server };
+      options.allowedTools = ["mcp__acptools__*"];
+      emit({ type: "bridge_tools_attached", protocolVersion: PROTOCOL_VERSION, tools: 12 });
+    } catch (error) {
+      bridgeToolsRuntime = null;
+      emit({ type: "bridge_tools_attach_failed", protocolVersion: PROTOCOL_VERSION, message: String(error?.message || error) });
+    }
+  }
+
   // ── Pro 扩展参数映射 ──
   if (start.maxTokens && Number.isFinite(Number(start.maxTokens))) {
     options.maxTokens = Number(start.maxTokens);
@@ -337,6 +362,8 @@ async function main() {
     if (forceCloseTimer) clearTimeout(forceCloseTimer);
     messages.close();
     for (const id of [...permissions.keys()]) settlePermission(id, "deny");
+    // v3.53.0：回合收尾时挂起中的桥面工具调用全部按中断结算（防 Promise 悬空泄漏）
+    bridgeToolsRuntime?.abandonPending?.();
     // 仅在 interrupt pending 时 force close，正常结束不需要
     if (interruptPending) activeQuery?.close();
     input.close();

@@ -118,6 +118,8 @@ function buildBridgeStartWithMode(modeId, prompt, sessionId, config) {
     // v3.25.0：ask_user 约定块随既有 systemPrompt 字段下发（agent-sdk-bridge.mjs
     // L262-263 已实锤识别该字段 → SDK options.systemPrompt），幂等拼接防重复叠加
     systemPrompt: appendAskConvention(mode.systemPrompt || ""),
+    // v3.53.0 桥面工具挂载（in-process acptools server;bridge-tools.mjs 同轮部署,旧桥忽略此字段零破坏）
+    bridgeTools: Boolean(config.bridgeTools),
     modelConfig
   };
 }

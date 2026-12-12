@@ -140,6 +140,8 @@ function settingsFromForm() {
     // 云端模式工具执行（v3.14.0 云办公一期）
     cloudToolsEnabled: document.querySelector("#cloud-tools-enabled")?.checked || false,
     cloudRunCommandEnabled: document.querySelector("#cloud-run-command-enabled")?.checked || false,
+    // v3.53.0 桌面控制开关（desktop_control 工具注册与执行双闸）
+    desktopControlEnabled: document.querySelector("#desktop-control-enabled")?.checked || false,
     cloudWorkingDirectory: document.querySelector("#cloud-working-directory")?.value || "",
     // 云办公二期 v3.22.0：沙箱执行与临时联网状态
     cloudSandboxEnabled: document.querySelector("#cloud-sandbox-enabled")?.checked || false,
@@ -223,6 +225,9 @@ function populateSettings(settings) {
   const cloudWorkingDirectory = document.querySelector("#cloud-working-directory");
   if (cloudToolsEnabled) cloudToolsEnabled.checked = Boolean(settings.cloudToolsEnabled);
   if (cloudRunCommandEnabled) cloudRunCommandEnabled.checked = Boolean(settings.cloudRunCommandEnabled);
+  // v3.53.0 桌面控制开关回填
+  const desktopControlEnabled = document.querySelector("#desktop-control-enabled");
+  if (desktopControlEnabled) desktopControlEnabled.checked = Boolean(settings.desktopControlEnabled);
   if (cloudWorkingDirectory) cloudWorkingDirectory.value = settings.cloudWorkingDirectory || "";
   // 云办公二期 v3.22.0：沙箱执行与临时联网回填
   const cloudSandboxEnabled = document.querySelector("#cloud-sandbox-enabled");
@@ -951,6 +956,8 @@ async function renderAssistant(item, text, renderOptions = {}) {
   skillBlocks.blocks.forEach((block) => renderSkillBlockCard(item, block, Boolean(renderOptions.static)));
   content.innerHTML = await window.agentChatPro.renderMarkdown(skillBlocks.rest);
   content.classList.add("rendered");
+  /* v3.53.0 可视化渲染位：完成态（含历史重放）扫 ```mermaid / ```echarts 块出图——流式半块不渲染 */
+  window.AgentChatVisual?.scanVisualBlocks(content)?.catch?.(() => {});
   bindExternalLinks(content, (error) => alert(error.message));
   content.querySelectorAll("pre").forEach((pre) => {
     const copy = document.createElement("button");
@@ -1700,6 +1707,23 @@ ideEditorEl?.addEventListener("keydown", (event) => {
   }
 });
 
+/** v3.52.1 ask 选项渲染归一化（防御纵深，与主进程 cloud-tools.normalizeAskOption 同语义）：
+ *  事件 options 理论上已是主进程清洗后的字符串（v3.52.1 单聊/群聊两处工具路已归一），
+ *  但历史消息重放/桥旧数据/未来协议面若带对象（{label:"…"}）也不再渲染 [object Object]；
+ *  完全不可读的选项（无任何常见名称字段）返回 ""，调用方跳过该按钮。 */
+function normalizeRendererAskOption(option) {
+  if (typeof option === "string") return option.trim();
+  if (typeof option === "number" || typeof option === "boolean") return String(option);
+  if (option && typeof option === "object") {
+    for (const key of ["label", "text", "option", "name", "title", "value", "answer", "content", "desc", "description"]) {
+      const value = option[key];
+      if (typeof value === "string" && value.trim()) return value.trim();
+      if (typeof value === "number" || typeof value === "boolean") return String(value);
+    }
+  }
+  return "";
+}
+
 /** 选择题卡片构建（云端 ipc 应答 / SSH 近似回发两个通道共用骨架；disabled=历史定格） */
 function buildAskUserCard(payload, disabled, onPick) {
   const card = document.createElement("div");
@@ -1713,14 +1737,16 @@ function buildAskUserCard(payload, disabled, onPick) {
   const row = document.createElement("div");
   row.className = "ask-options";
   card.append(label, question, row);
-  for (const optionText of payload.options || []) {
+  for (const rawOption of payload.options || []) {
+    const optionText = normalizeRendererAskOption(rawOption);
+    if (!optionText) continue; // v3.52.1：完全不可读的选项不渲染按钮（宁少一个按钮不出 [object Object]）
     const button = document.createElement("button");
     button.type = "button";
     button.className = "ask-option";
     button.textContent = optionText;
     button.disabled = Boolean(disabled);
     if (disabled) button.classList.add("dim");
-    button.addEventListener("click", () => onPick(card, button, String(optionText)));
+    button.addEventListener("click", () => onPick(card, button, optionText));
     row.append(button);
   }
   return card;

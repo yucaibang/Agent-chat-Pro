@@ -85,9 +85,13 @@ const { transcribeAudio, asrInfoFor } = require("./voice-transcribe.cjs");
 const { executeToolCall, toolDefinitions, MAX_TOOL_ROUNDS } = require("./cloud-tools.cjs");
 // v3.24.0 模型思考调节：挡位表 + 请求体注入（四字段族）；ask_user 提问约定拼进云端 system prompt
 const { resolveThinkingProfile, normalizeThinkingChoices } = require("./thinking-levels.cjs");
-const { ASK_USER_HINT, SAVE_SKILL_HINT, createAskUserRegistry, ASK_USER_TIMEOUT, ASK_USER_STOPPED } = require("./cloud-tools.cjs");
+const { ASK_USER_HINT, SAVE_SKILL_HINT, createAskUserRegistry, ASK_USER_TIMEOUT, ASK_USER_STOPPED, normalizeAskOption } = require("./cloud-tools.cjs");
 // v3.52.0 浏览器操作执行器（browser_control）——Electron 原生隐藏窗，登录态独立分区持久
 const { createBrowserAgent } = require("./browser-agent.cjs");
+// v3.53.0 内置知识库（knowledge_search）——node:sqlite FTS5+向量双路 RRF，零新增 npm 依赖
+const { createKnowledgeBase } = require("./knowledge-base.cjs");
+// v3.53.0 桌面控制执行器（desktop_control）——robotjs N-API；写类动作桌面级授权弹窗（TTL 10 分钟）
+const { createDesktopAgent } = require("./desktop-agent.cjs");
 // v3.24.0 ask_user 应答注册表（模块级单例；stop 请求 cancelAll 打断悬等）
 const askUserRegistry = createAskUserRegistry();
 const { collapseRepetition } = require("./repetition-guard.cjs"); // v3.15.5 修复1：复读检测折叠
@@ -232,6 +236,44 @@ function browserToolRun(toolArgs) {
   return browserAgent.run(toolArgs, getCloudAiConfig().workingDirectory);
 }
 
+// ── v3.53.0 内置知识库（knowledge_search；惰性单例，db+默认目录跟随 settings.dataDirectory）──
+let knowledgeBase = null;
+function getKnowledgeBase() {
+  if (!knowledgeBase) {
+    const dataDir = schedulerSkillsDataDir();
+    knowledgeBase = createKnowledgeBase({
+      dbPath: path.join(dataDir, "knowledge.db"),
+      defaultDir: path.join(dataDir, "知识库"),
+      settingsGet: () => {
+        const cloudConfig = getCloudAiConfig();
+        return {
+          knowledgeEmbedUrl: cloudConfig.knowledgeEmbedUrl,
+          knowledgeEmbedModel: cloudConfig.knowledgeEmbedModel,
+          knowledgeDir: cloudConfig.knowledgeDir
+        };
+      },
+      onLog: (event, fields) => { try { writeLog(event, fields || {}); } catch { /* 日志失败不阻断 */ } }
+    });
+  }
+  return knowledgeBase;
+}
+
+/** knowledge_search 工具入口（context.knowledgeSearch.run 注入用——主进程检索，与沙箱无关） */
+function knowledgeToolRun(toolArgs) {
+  return getKnowledgeBase().searchAndFormat(toolArgs);
+}
+
+// ── v3.53.0 桌面控制执行器（desktop_control；app ready 时创建，robotjs 惰性加载首动作才触发）──
+let desktopAgent = null;
+
+/** desktop_control 工具入口（开关每次 run 前实时同步 settings；写类授权在 desktop-agent 内 TTL 记忆） */
+function desktopToolRun(toolArgs) {
+  if (!desktopAgent) throw new Error("桌面控制能力未就绪（执行器未初始化）。");
+  const cloudConfig = getCloudAiConfig();
+  desktopAgent.setEnabled(cloudConfig.desktopControlEnabled === true);
+  return desktopAgent.run(toolArgs, getCloudAiConfig().workingDirectory);
+}
+
 function schedulerSkillsDataDir() {
   try {
     const directory = String(getSettings().dataDirectory || "").trim();
@@ -301,7 +343,8 @@ function bundledBridgeFiles() {
   const directory = app.isPackaged
     ? path.join(process.resourcesPath, "bridge")
     : path.join(__dirname, "../bridge");
-  const files = ["agent-sdk-bridge.mjs", "package.json", "package-lock.json"];
+  // v3.53.0：+bridge-tools.mjs（桥面 in-process MCP 工具面——12 件全转发主进程）
+  const files = ["agent-sdk-bridge.mjs", "bridge-tools.mjs", "package.json", "package-lock.json"];
   return files.map((name) => {
     const filePath = path.join(directory, name);
     if (!fs.existsSync(filePath)) throw new Error(`增强 Bridge 资源不完整，缺少 ${name}。请重新下载完整程序。`);
@@ -502,6 +545,27 @@ app.whenReady().then(async () => {
   } catch (error) {
     writeLog("browser_agent_start_failed", { error: String(error && error.message || error) });
     browserAgent = null;
+  }
+  // v3.53.0 桌面控制执行器：app ready 后创建（授权弹窗挂主窗；robotjs 首动作才 require——无桌面环境报可读错误）
+  try {
+    desktopAgent = createDesktopAgent({ onLog: writeLog });
+    desktopAgent.setConsentHook(async (detail) => {
+      const targetWindow = BrowserWindow.getAllWindows()[0] || null;
+      const choice = await dialog.showMessageBox(targetWindow, {
+        type: "warning",
+        buttons: ["允许本次", "拒绝"],
+        defaultId: 1,
+        cancelId: 1,
+        title: "桌面控制授权",
+        message: "云端 AI 请求执行桌面键鼠操作",
+        detail: `动作：${detail?.summary || detail?.action || "未知"}\n\n允许后 10 分钟内免重复确认；随时可在设置中关闭「允许桌面控制」。`
+      });
+      return choice.response === 0;
+    });
+    writeLog("desktop_agent_started", {});
+  } catch (error) {
+    writeLog("desktop_agent_start_failed", { error: String(error && error.message || error) });
+    desktopAgent = null;
   }
   ipcMain.handle("settings:load", () => ({ ...getSettings(), conversationRecoveryNotice: getConversationRecoveryNotice() }));
   // v3.21.0 云端「拉取模型列表」：密钥用渲染层现值，留空时兜底已保存密钥（custom 用现填 baseUrl）
@@ -1421,7 +1485,7 @@ app.whenReady().then(async () => {
       // v3.50.0：再拼 save_skill 技能沉淀约定 + 技能库注入段（判断词汇全文+技能索引；口令不进 prompt）
       // v3.50.2 修复（Bug A）：技能库目录改 schedulerSkillsDataDir()——旧版 getSkillsDataDir 全仓无定义，
       // 云端单聊每轮构建 systemPrompt 必炸 ReferenceError（TDZ 扫描器只查声明前使用，查不出未定义标识符）
-      const systemPrompt = appendPlanConvention(modeConfig?.systemPrompt || "") + ASK_USER_HINT + SAVE_SKILL_HINT + skillsLibrary.buildSkillsPrompt(skillsLibrary.loadLibrary(schedulerSkillsDataDir()));
+      const systemPrompt = appendPlanConvention(modeConfig?.systemPrompt || "") + ASK_USER_HINT + SAVE_SKILL_HINT + VISUAL_HINT + skillsLibrary.buildSkillsPrompt(skillsLibrary.loadLibrary(schedulerSkillsDataDir()));
       // v3.35.6 修复：删去旧 push——buildMessages 已含刚落库的用户消息，旧版再 push 一次=每轮双发
       // （P12 初版遗留：请求消息序列 user×2，白耗 token 且易致 AI 回答偏题；工具轮 tool 回填不受影响）
       const cloudMessages = buildMessages(conversation, systemPrompt);
@@ -1438,7 +1502,7 @@ app.whenReady().then(async () => {
       if (toolsEnabled && !validatedLocalWorkdir(cloudConfig.workingDirectory) && !sandboxOn) {
         throw new Error("已开启工具执行，请先在设置中配置云端模式的工作目录。");
       }
-      const cloudTools = toolsEnabled ? toolDefinitions(allowCommand) : undefined;
+      const cloudTools = toolsEnabled ? toolDefinitions(allowCommand, cloudConfig.desktopControlEnabled === true) : undefined;
       const isAnthropicProvider = cloudConfig.provider === "anthropic";
       const collectedTools = [];
 
@@ -1612,10 +1676,13 @@ app.whenReady().then(async () => {
             // 停止请求 cancelAll 如实回填「用户已停止」；超时 8 分钟回填「未应答」由 AI 自行决定下一步。
             if (call.name === "ask_user") {
               const q = String(card.input?.question || "").trim();
+              // v3.52.1 装机实锤修复：AI（部分服务商）把 options 填成对象数组时旧 String(option)
+              // 直接产出 "[object Object]" 且照样发事件→选择卡全按钮 [object Object] 且点选回填
+              // AI 也看不懂。normalizeAskOption 取 label 类字段；清完 <2 条走参数不完整回填让 AI 重试。
               const options = (Array.isArray(card.input?.options) ? card.input.options : [])
-                .map((option) => String(option || "").trim()).filter(Boolean).slice(0, 4);
+                .map(normalizeAskOption).filter(Boolean).slice(0, 4);
               if (!q || options.length < 2) {
-                output = "ask_user 参数不完整（question 必填且 options 至少 2 项）。请改用正文直接向用户说明。";
+                output = "ask_user 参数不完整（question 必填且 options 至少 2 条可读选项，options 必须是字符串数组——若你填了对象数组请改为字符串数组：每个选项仅需一句话名称）。请改用正文直接向用户说明。";
               } else {
                 sendWorkStatusSignal(event.sender, "chat:event", { id, type: "ask-user", callId: call.id, question: q, options });
                 const answer = await askUserRegistry.wait(id, call.id, q, options);
@@ -1681,7 +1748,10 @@ app.whenReady().then(async () => {
                 // v3.52.0：web_search key 型源（settings 云配置透传）+浏览器操作执行器（本机工作目录由 browserToolRun 持有）
                 searchKey: cloudConfig.searchKey,
                 searchProvider: cloudConfig.searchProvider,
-                browserExecutor: { run: (toolArgs) => browserToolRun(toolArgs) }
+                browserExecutor: { run: (toolArgs) => browserToolRun(toolArgs) },
+                // v3.53.0：知识库检索（只读，与沙箱无关——双分支同走主进程）+桌面控制（本机，开关注册）
+                knowledgeSearch: { run: (toolArgs) => knowledgeToolRun(toolArgs) },
+                desktopExecutor: { run: (toolArgs) => desktopToolRun(toolArgs) }
               });
               card.status = "completed";
               card.result = String(output).slice(0, 400);
@@ -1770,6 +1840,8 @@ app.whenReady().then(async () => {
     const config = getConnection();
     const localEngine = localEngineOf(config);
     if (localEngine === "atomcode") config.atomcodeToken = getAtomcodeToken();
+    // v3.53.0 桥面工具挂载开关（跟随云端「启用工具执行」总闸；SSH claude 桥引擎消费，旧桥忽略字段零破坏）
+    config.bridgeTools = Boolean(getCloudAiConfig().toolsEnabled)
     const agentMessage = `${message}${message ? "\n\n" : ""}[来源电脑：${config.clientLabel}]`;
     const conversation = getConversation(input.conversationId);
     const taskProfile = activeSshProfileOf(config); // v3.18.0 F4：任务开始时锁定卡槽维度——切槽不杀任务也不串会话
@@ -1897,6 +1969,39 @@ app.whenReady().then(async () => {
         return allowed;
       },
       onUnknownHost: (fingerprint) => trustHost(config, fingerprint),
+      // v3.53.0 桥面工具转发（acp_tool_call → 主进程工具链真跑 → acp_tool_result 回写）。
+      // 语义=「用户机资源经由桥面」：文件工具走云端模式工作目录（用户机），浏览器/桌面/知识库/
+      // 定时任务是 ACP 本机能力；桥端 NAS cwd 的文件请 AI 用原生工具（Bash/Read），两世界不混。
+      onBridgeToolCall: async (call) => {
+        try {
+          const bridgeCloudConfig = getCloudAiConfig();
+          if (!Boolean(bridgeCloudConfig.toolsEnabled)) {
+            return { ok: false, text: "ACP 工具执行未开启（设置中「启用工具执行」关闭）。" };
+          }
+          if (!bridgeCloudConfig.workingDirectory && !getSettings().workingDirectory) {
+            return { ok: false, text: "未配置云端模式工作目录，文件类桥面工具不可用（可在设置中配置）。" };
+          }
+          const output = await executeToolCall({
+            id: call?.id || randomUUID(),
+            name: String(call?.tool || ""),
+            arguments: JSON.stringify(call?.args ?? {})
+          }, {
+            workdir: bridgeCloudConfig.workingDirectory,
+            allowCommand: false, // run_command 不进桥面（桥端 AI 的命令走原生 Bash）
+            onLog: writeLog,
+            schedulerExecutor: { run: (toolArgs) => schedulerToolRun(toolArgs, input.conversationId) },
+            allowPrivateNetwork: bridgeCloudConfig.httpAllowPrivate !== false,
+            searchKey: bridgeCloudConfig.searchKey,
+            searchProvider: bridgeCloudConfig.searchProvider,
+            browserExecutor: { run: (toolArgs) => browserToolRun(toolArgs) },
+            knowledgeSearch: { run: (toolArgs) => knowledgeToolRun(toolArgs) },
+            desktopExecutor: { run: (toolArgs) => desktopToolRun(toolArgs) }
+          });
+          return { ok: true, text: String(output).slice(0, 60000) };
+        } catch (error) {
+          return { ok: false, text: String(error?.message || error).slice(0, 2000) };
+        }
+      },
       onAudit: (entry) => writeLog("work_status_signal", statusSignalEntry({
         requestId: id,
         direction: "executor-emitted",

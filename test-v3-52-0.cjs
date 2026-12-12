@@ -67,8 +67,9 @@ const pipelineSrc = read("scripts/build-pipeline.cjs");
 
 console.log("── ① 静态接线 ──");
 
-check("package.json 版本=3.52.0", () => {
-  assert.strictEqual(pkg.version, "3.52.0");
+check("package.json 版本 ≥ 3.52.0", () => {
+  const rank = pkg.version.split(".").reduce((sum, part) => sum * 1000 + Number(part), 0);
+  assert.ok(rank >= 3052000, `版本 ${pkg.version} 应 ≥ 3.52.0`);
 });
 
 check("sharp 依赖登记（dependencies+可选 win32 平台包+asarUnpack）", () => {

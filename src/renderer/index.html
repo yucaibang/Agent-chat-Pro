@@ -3,10 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: blob:; connect-src 'self'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: blob:; connect-src 'self'" />
     <title>Agent Chat Pro</title>
     <link rel="stylesheet" href="styles.css" />
     <script defer src="ide-highlight.cjs"></script><!-- v3.50.3（IDE 补账）：高亮 tokenizer 先行挂 window.IdeHighlight -->
+    <script defer src="visual-renderer.js"></script><!-- v3.53.0：可视化渲染位（mermaid/echarts 扫描器先行挂 window.AgentChatVisual；vendor 按需注入） -->
     <script defer src="renderer.js"></script>
   </head>
   <body>
@@ -339,6 +340,8 @@
             <p class="field-hint">所有文件工具只能访问该目录内的文件（含子目录），目录外的路径会被拒绝。</p>
             <label class="checkbox"><input id="cloud-run-command-enabled" type="checkbox" /><span>允许执行命令（run_command，有安全风险）</span></label>
             <p class="field-hint">⚠️ 开启后 AI 可在工作目录内执行任意命令（默认 2 分钟超时）。AI 生成的命令可能删除文件或修改系统，请仅在可信任的任务中开启。</p>
+            <label class="checkbox"><input id="desktop-control-enabled" type="checkbox" /><span>允许桌面控制（desktop_control，v3.53.0，有安全风险）</span></label>
+            <p class="field-hint">⚠️ 开启后 AI 可在用户桌面执行键鼠操作（截屏/点击/输入/按键/滚动）。写类动作执行时会弹出桌面级授权确认（10 分钟内免重复授权），全部动作记录审计日志。默认关闭。</p>
             <label class="checkbox"><input id="cloud-sandbox-enabled" type="checkbox" /><span>沙箱执行（v3.22.0：工具在 NAS Docker 容器内运行，推荐）</span></label>
             <p class="field-hint">开启后文件读取/写入、列目录与命令执行改为在 NAS 的 Docker 沙箱容器（名称固定 sandbox）内进行，容器默认断网且与 NAS 系统隔离；工作目录概念变为沙箱内 /workspace（NAS 上持久化为 agent/sandbox/work）。需要 SSH 连接凭证（用于下发容器命令）。</p>
             <label class="checkbox"><input id="cloud-sandbox-network-enabled" type="checkbox" /><span>沙箱临时联网（默认断网；勾选后立即连网，取消后立即断网）</span></label>

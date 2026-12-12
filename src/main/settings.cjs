@@ -649,6 +649,12 @@ function getCloudAiConfig() {
     // v3.52.0 web_search key 型源（getCloudAiConfig 面透传给工具上下文）
     searchKey: String(raw.cloudSearchKey || "").trim(),
     searchProvider: (["auto", "bocha", "serper"].includes(raw.cloudSearchProvider) ? raw.cloudSearchProvider : "auto"),
+    // v3.53.0 知识库（knowledge_search：embed 服务 / 模型 / 文档目录，main.cjs 侧默认兜底；cloudConfig 面同透传——单聊桥链/工具链同一消费点）
+    knowledgeEmbedUrl: String(raw.knowledgeEmbedUrl || "").trim(),
+    knowledgeEmbedModel: String(raw.knowledgeEmbedModel || "").trim(),
+    knowledgeDir: String(raw.knowledgeDir || "").trim(),
+    // v3.53.0 桌面控制开关（desktop_control 工具注册与执行双闸——默认关）
+    desktopControlEnabled: Boolean(raw.desktopControlEnabled),
     maxTokens: raw.cloudAiMaxTokens || 4096,
     // v3.19.0 F3：高级设置（云端超时/重试/轮次）与 SSH 适配器选择随行
     advancedEffective: advancedEffective(sanitizeAdvanced(undefined, raw.advanced)),
@@ -733,6 +739,14 @@ function saveSettings(input) {
     // v3.52.0 web_search key 型源（provider 非法值/缺省→沿用已存；key 只在显式传 string 时更新）
     cloudSearchKey: typeof input.cloudSearchKey === "string" ? input.cloudSearchKey.trim() : (previous.cloudSearchKey || ""),
     cloudSearchProvider: (["auto", "bocha", "serper"].includes(input.cloudSearchProvider) ? input.cloudSearchProvider : (previous.cloudSearchProvider || "auto")),
+    // v3.53.0 知识库（显式传才接管——旧客户端保存不重置知识库配置）
+    knowledgeEmbedUrl: typeof input.knowledgeEmbedUrl === "string" ? input.knowledgeEmbedUrl.trim() : (previous.knowledgeEmbedUrl || ""),
+    knowledgeEmbedModel: typeof input.knowledgeEmbedModel === "string" ? input.knowledgeEmbedModel.trim() : (previous.knowledgeEmbedModel || ""),
+    knowledgeDir: typeof input.knowledgeDir === "string" ? input.knowledgeDir.trim() : (previous.knowledgeDir || ""),
+    // v3.53.0 桌面控制开关（input 缺省视为 false——但旧值非 false 时沿用，防旧客户端保存重置）
+    desktopControlEnabled: input.desktopControlEnabled !== undefined
+      ? Boolean(input.desktopControlEnabled)
+      : Boolean(previous.desktopControlEnabled),
     cloudAiMaxTokens: input.cloudAiMaxTokens || previous.cloudAiMaxTokens || 4096,
     cloudAiApiKeyEncrypted: previous.cloudAiApiKeyEncrypted || "",
     cloudAiApiKey: "",

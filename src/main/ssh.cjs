@@ -498,7 +498,8 @@ async function uninstallAgentSdkBridge(config, onUnknownHost, onLog) {
 }
 
 function normalizeBridgeFiles(files) {
-  const expected = new Set(["agent-sdk-bridge.mjs", "package.json", "package-lock.json"]);
+  // v3.53.0：+bridge-tools.mjs（与主进程 bundledBridgeFiles 四件清单同步）
+  const expected = new Set(["agent-sdk-bridge.mjs", "bridge-tools.mjs", "package.json", "package-lock.json"]);
   if (!Array.isArray(files) || files.length !== expected.size) throw new Error("客户端 Bridge 文件不完整。");
   const normalized = files.map((file) => ({ name: String(file?.name || ""), data: Buffer.from(file?.data || []) }));
   if (normalized.some((file) => !expected.has(file.name) || !file.data.length) || new Set(normalized.map((file) => file.name)).size !== expected.size) throw new Error("客户端 Bridge 文件校验失败。");
@@ -757,6 +758,29 @@ function runClaude(config, message, sessionId, attachments = [], callbacks = {})
         if (item.value.type === "bridge_query_force_closed") {
           callbacks.onLog?.("claude_query_force_closed", { reason: item.value.reason || "interrupt-timeout" });
           callbacks.onStatus?.("stopped");
+          continue;
+        }
+        // v3.53.0 桥面工具：桥端 in-process MCP 全转发主进程（onBridgeToolCall → executeToolCall 真跑），结果回写信道
+        if (item.value.type === "acp_tool_call") {
+          const call = item.value;
+          callbacks.onLog?.("acp_tool_call", { id: call.id, tool: call.tool, argsPreview: JSON.stringify(call.args || {}).slice(0, 200) });
+          callbacks.onToolEvent?.({ name: call.tool, input: call.args, status: "started", bridgeTool: true });
+          Promise.resolve(callbacks.onBridgeToolCall?.(call) ?? { ok: false, text: "主进程未注入桥面工具执行器。" })
+            .then((result) => {
+              channel?.write(JSON.stringify({
+                type: "acp_tool_result",
+                id: String(call.id || ""),
+                ok: result?.ok !== false,
+                text: String(result?.text ?? result ?? "")
+              }) + "\n");
+              callbacks.onLog?.("acp_tool_result", { id: call.id, tool: call.tool, ok: result?.ok !== false, length: String(result?.text ?? "").length });
+              callbacks.onToolEvent?.({ name: call.tool, status: result?.ok !== false ? "completed" : "failed", bridgeTool: true });
+            })
+            .catch((error) => {
+              channel?.write(JSON.stringify({ type: "acp_tool_result", id: String(call.id || ""), ok: false, text: String(error?.message || error).slice(0, 2000) }) + "\n");
+              callbacks.onLog?.("acp_tool_result_failed", { id: call.id, error: String(error?.message || error) });
+              callbacks.onToolEvent?.({ name: call.tool, status: "failed", bridgeTool: true });
+            });
           continue;
         }
         // v3.49.5 群聊桥修复⑤：桥端「result 已交付但 CLI 退场 exit≠0」的完成确认事件。

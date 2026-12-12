@@ -140,7 +140,7 @@ async function runRendererSourceTests() {
 
   await test("C2 renderAssistant 挂接：plan 块之后、markdown 渲染之前", () => {
     const order = [];
-    for (const anchor of ["extractPlanBlocks(text)", "renderPlanPanel(item", "extractAskBlocks(plan.rest)", "asks.blocks.forEach", "renderMarkdown(asks.rest)"]) {
+    for (const anchor of ["extractPlanBlocks(text)", "renderPlanPanel(item", "extractAskBlocks(plan.rest)", "asks.blocks.forEach", "renderMarkdown(skillBlocks.rest)"]) {
       const idx = rendererSrc.indexOf(anchor);
       assert.ok(idx >= 0, `锚点缺失：${anchor}`);
       order.push({ anchor, idx });
