@@ -576,17 +576,6 @@ textarea::placeholder { color: var(--text-muted); }
 .voice-button.recording { background: #c0392b; color: #fff; animation: voice-pulse 1.2s ease-in-out infinite; }
 .voice-button.working { background: #8a6b3d; color: #fff; opacity: .85; cursor: progress; }
 .voice-button:disabled { cursor: progress; }
-/* ── v3.53.1 界面收拢（用户拍板「简洁」参考客户端美学）：底栏去胶囊底色=纯图标+文字，hover 才浮出 ——
-   视觉重量还给输入框本身；录音（红）/转录（棕）状态底保留（功能语义需醒目）── */
-.composer #voice, .composer #skill-trigger, .composer #attach, .composer-mode-trigger {
-  background: transparent; color: var(--text-tertiary); border: 0;
-}
-.composer #voice:hover:not(:disabled):not(.recording):not(.working),
-.composer #skill-trigger:hover, .composer #attach:hover, .composer-mode-trigger:hover {
-  background: var(--bg-hover); color: var(--text-primary);
-}
-.composer-mode-trigger.automatic { color: #efb86f; background: transparent; }
-.composer-mode-trigger.safe { color: #6db3f2; background: transparent; }
 @keyframes voice-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 /* ── v3.37.0（用户令⑥）：建群对话框模型列表自绘浮层（datalist 弃用）——下拉直接点选，不再找小三角 ── */
 .model-popover {
@@ -1133,41 +1122,45 @@ textarea { resize: vertical; min-height: 60px; }
    在原生 thumb 之上，白色胶囊中央必然透出刻度点（真机截图：ECO 挡左缘绿点/最高挡右缘灰点）。
    修复 = 轨道渐变背景拎出 .think-track-wrap::before 独立层 + z 三层序：
    ::before 轨道渐变(z:0) < .think-ticks 刻度点(z:1) < .think-slider 原生 thumb(z:2)——
-   tick 在轨道上可见、与 thumb 重叠区被 thumb 罩住。--fill/--fill-color 由 renderSliderTheme 设在 wrap
+   tick 在轨道上可见、与 thumb 重叠区被 thumb 罩住。--fill/--eco 由 renderSliderTheme 设在 wrap
    （伪元素 var() 继承父级变量）；滑距动画 transition 随层走。
    v3.25.3 几何重定（用户令 2026-10-27，批注图白色圆圈实锤）：轨道加粗 12→16px，端部圆角半径
    7→8px 全半圆收口——用户原话「滑动框的半径要和新的滑动条相同」：轨道圆角半径=圆 thumb 半径，
    轨道高=thumb 直径，圆 thumb 恒嵌在轨道内两端不凸出。
    v3.25.6（用户令 2026-10-29「我说了是拉宽，是将半圆边的直径变大」）：半圆直径 16→24px——
-   轨道粗度拉宽一半+白圆 thumb 同步 24px（「半径相同」铁令不变），圆嵌粗轨道形态整段保真。
-   v3.53.1（用户令「渐变条收单色细条」：参考客户端单色滑块美学）——三重渐变 24px 粗条终结，
-   收 10px 单色细条+单色填充段（--fill/--fill-color）；thumb 24px 圆收 16px 白圆浮条（上下浮出 3px）。 */
+   轨道粗度拉宽一半+白圆 thumb 同步 24px（「半径相同」铁令不变），圆嵌粗轨道形态整段保真。 */
 .think-track-wrap::before {
   content: ""; position: absolute; z-index: 0; pointer-events: none;
-  top: 6px; bottom: 8px; left: 0; right: 0;   /* v3.53.1 细条化：与 .think-slider 盒（margin 6/8）精确对齐 */
-  border-radius: 5px;   /* v3.53.1 用户令「渐变条收单色细条」：三重渐变 24px 粗条终结→10px 单色细条+填充段（参考客户端单色滑块美学） */
-  background-color: #2b323b;   /* 轨道底=恒定灰 */
-  background-image: linear-gradient(90deg, var(--fill-color, #3878f0), var(--fill-color, #3878f0));   /* 填充段=单色主题（--fill-color 由 renderSliderTheme 按蓝/绿主题落 wrap） */
-  background-repeat: no-repeat;
-  background-size: var(--fill, 0%) 100%;
+  top: 4px; bottom: 10px; left: 0; right: 0;   /* 与 .think-slider 盒（margin 4/10）精确对齐 */
+  border-radius: 12px;   /* v3.25.6 用户令「拉宽=半圆边的直径变大」：轨道高 16→24px、半圆直径 24、半径 12=thumb 半径（铁令半径相同） */
+  background-color: #2b323b;
+  background-image:
+    linear-gradient(90deg, #f8fafc 0%, #9db4f7 34%, #3878f0 67%, #1e3a8a 100%),
+    radial-gradient(rgba(134, 239, 172, .5) 1px, transparent 1.4px),
+    linear-gradient(90deg, #14532d 0%, #16a34a 32%, #86efac 62%, #f0fdf4 100%);
+  background-repeat: no-repeat, repeat, no-repeat;
+  background-size: var(--fill, 0%) 100%, var(--eco, 0%) 100%, var(--eco, 0%) 100%;
   transition: background-size .22s ease;
 }
 .think-slider {
   -webkit-appearance: none; appearance: none;
-  width: 100%; height: 10px; border-radius: 5px; margin: 6px 0 8px;   /* v3.53.1：高 24→10px 细条；刻度点（4px）与文案几何不变 */
-  background: none;                /* 轨道背景在 ::before（层序修复） */
+  width: 100%; height: 24px; border-radius: 12px; margin: 4px 0 10px;   /* v3.25.6 用户令「半圆边直径变大」：高 16→24px=半圆直径 24、端部 12px 全半圆；margin 4/10（v3.25.4 拉长）保留 */
+  background: none;                /* 轨道渐变挪 ::before（层序修复） */
   position: relative; z-index: 2;  /* 原生 thumb 提到刻度层上（罩住重叠区 tick） */
   cursor: pointer;
 }
 .think-slider:disabled { opacity: .4; cursor: not-allowed; }
 .think-slider::-webkit-slider-thumb {
   -webkit-appearance: none; appearance: none;
-  /* v3.53.1：thumb 16px 白圆浮于 10px 细条（参考客户端圆点形态）；描边 2px 主题色（蓝/绿双系语义保留）；
-     中心与轨道中线重合=上下浮出各 3px（margin-top -3px 修正）。拖动 scale 手感保留。 */
-  width: 16px; height: 16px; border-radius: 50%;
+  /* v3.25.3（用户令 2026-10-27+批注图实锤）：thumb=白色正圆 16px——用户翻旧账「我想让滑动条是圆的
+     很难吗」+「抠批注图里的白色圆圈当滑动条」+「轨道半径=新滑动条半径」，胶囊 26×14 撤销（v3.24.3
+     六发形态终结）。直径 16px=轨道高 16px → 圆恒嵌轨道内；描边 2px 保留（纯白圆与轨道浅端
+     #f8fafc 需要边界区分，功能性差异，形状语义按批注图=正圆）；拖动 scale+发光手感保留。
+     16px 直径 → thumb 中心可动区=[8px, 轨道宽-8px]，刻度点与文案同几何 R=8（renderer.js 直径一半），三层重合。 */
+  width: 24px; height: 24px; border-radius: 50%;   /* v3.25.6：白圆随半圆直径同步 16→24px（半径 12 同径嵌合） */
   background: #fff; border: 2px solid #4b5563;
   box-shadow: 0 1px 4px rgba(0, 0, 0, .35);
-  margin-top: -3px;
+  margin-top: 0;   /* thumb 24px = slider 高 24px，天然居中 */
   transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
 }
 .think-slider::-webkit-slider-thumb:active { transform: scale(1.18); }
@@ -1181,9 +1174,9 @@ textarea { resize: vertical; min-height: 60px; }
 .think-slider.eco::-webkit-slider-thumb:active { box-shadow: 0 0 0 3px rgba(22, 163, 74, .22), 0 0 14px rgba(22, 163, 74, .42); }
 /* v3.25.1：轨道内刻度点层（覆盖层不抢指针事件）——与 thumb 同几何（v3.25.3 起 thumb=正圆 16px，R=8），挡位数动态 2~7 档都精确均分 */
 .think-track-wrap { position: relative; }
-/* key fix（装机自查 2026-10-24）：层不 inset:0（wrap 高=6+10+8=24px，top:50% 会偏到 12px≠滑轨中心 11px，
-   刻度点整体下垂 1px）——改 top/bottom 精确对齐 .think-slider 盒（与其 margin 6/8 联动；v3.53.1 数字随细条化同步），点中心与轨道中线重合 */
-.think-ticks { position: absolute; top: 6px; bottom: 8px; left: 0; right: 0; pointer-events: none; z-index: 1; }   /* v3.53.1 与 margin 6/8 联动 */
+/* key fix（装机自查 2026-10-24）：层不 inset:0（wrap 高=3+16+8=27px，top:50% 会偏到 13.5px≠滑轨中心 11px，
+   刻度点整体下垂 2.5px）——改 top/bottom 精确对齐 .think-slider 盒（与其 margin 3/8 联动），点中心与轨道中线重合 */
+.think-ticks { position: absolute; top: 4px; bottom: 10px; left: 0; right: 0; pointer-events: none; z-index: 1; }   /* v3.25.4 与 margin 4/10 联动 */
 .think-tick {
   position: absolute; top: 50%;
   width: 4px; height: 4px; border-radius: 50%;
@@ -1192,8 +1185,8 @@ textarea { resize: vertical; min-height: 60px; }
   transition: background .15s ease, transform .15s ease;
 }
 .think-tick.active { background: #e2e8f0; transform: translate(-50%, -50%) scale(1.55); }
-.think-tick.eco { background: rgba(148, 163, 184, .55); }
-.think-tick.eco.active { background: #e2e8f0; }
+.think-tick.eco { background: rgba(134, 239, 172, .75); }
+.think-tick.eco.active { background: #86efac; }
 /* v3.25.1：挡位文案改绝对定位与刻度点/thumb 同几何（translateX(-50%) 锚中心）——
    原 flex space-between 的文字中心与 thumb 中心存在系统性偏差（首尾挡最明显），本版三点重合 */
 /* v3.49.0（用户令面板重排）#think-levels 移到轨道上方：挡位文案行与思考程度框（轨道）一起
@@ -1203,9 +1196,8 @@ textarea { resize: vertical; min-height: 60px; }
   position: absolute; top: 0;
   transform: translateX(-50%);
   font-size: 11.5px; cursor: default; white-space: nowrap; transition: color .2s;
-  color: var(--text-muted);
 }
-.think-level.active { font-weight: 700; color: #e5e7eb; }
+.think-level.active { font-weight: 700; }
 /* v3.24.2：chips 颜色改由渲染层按挡位序列插值（eco=深绿/默认=灰白/其余蓝系四阶），nth-child 硬编码渐进移除 */
 /* 最高挡彩蛋行（拉到最高挡：2s 随机文案，淡入淡出） */
 .think-egg { padding: 4px 6px 2px; font-size: 12px; text-align: center; color: #facc15; opacity: 0; transform: translateY(3px); transition: opacity .26s ease, transform .26s ease; }
@@ -1216,9 +1208,9 @@ textarea { resize: vertical; min-height: 60px; }
 /* v3.25.1 简洁化（用户令）：「当前挡位：X」行删除（挡位名由下方 active 文案+顶行英文标承担），挡位名焦点样式一并移除 */
 .think-divider { height: 1px; background: var(--border-sidebar); margin: 10px 6px; opacity: .6; }
 .think-modes { display: flex; gap: 6px; padding: 0 6px; flex-wrap: wrap; }
-.think-mode-chip { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 6px 10px; border-radius: 8px; border: 0; background: transparent; color: var(--text-muted); font-size: 12px; cursor: pointer; transition: all .12s; }   /* v3.53.1 收拢：模式三 chips 去边框底色=轻文字，active 文字亮起 */
+.think-mode-chip { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border-sidebar); background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; transition: all .12s; }
 .think-mode-chip:hover { background: var(--bg-input); color: var(--text-primary); }
-.think-mode-chip.active { background: transparent; border: 0; color: #93b4f8; font-weight: 600; }
+.think-mode-chip.active { background: var(--accent, #4f8ef7); border-color: var(--accent, #4f8ef7); color: #fff; font-weight: 600; }
 .think-mode-chip-icon { font-size: 13px; }
 /* v3.49.0：侧边栏模式选择器移除后的承接——自定义模式「编辑 / 导入 / 导出」入口迁入
    思考面板工作模式行尾（小号 chips，不参与内置模式三 chip 的均分拉伸） */

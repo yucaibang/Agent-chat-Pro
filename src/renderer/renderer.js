@@ -5468,35 +5468,45 @@ async function refreshComposerModePopup() {
   const renderSliderTheme = (slider, levels) => {
     const index = Number(slider.value);
     const active = levels[index] || levels[0];
-    // v3.25.2 层序修复：轨道渐变背景挪 .think-track-wrap::before——--fill/--fill-color 改设 wrap（伪元素 var() 继承父级）；
+    // v3.25.2 层序修复：轨道渐变背景挪 .think-track-wrap::before——--fill/--eco 改设 wrap（伪元素 var() 继承父级）；
     // eco/blue class 仍留在 slider（thumb 描边/光环选择器 .think-slider.blue|.eco 依赖）
-    // v3.53.1 极简化（用户令「渐变条收单色细条」）：--fill-color 单色主题（默认蓝/eco 绿）随 wrap 落，
-    // ::before 消费单色填充段；eco 分支 fill 定为 14%（eco 挡在轨道首位的可辨绿点，不撒谎满填）
     const wrap = slider.parentElement || slider;
     if (!active || active.id === "off") {
       slider.classList.remove("eco", "blue");
       wrap.style.setProperty("--fill", "0%");
-      wrap.style.setProperty("--fill-color", "#3878f0");
+      wrap.style.setProperty("--eco", "0%");
       return;
     }
     if (active.id === "eco") {
       slider.classList.add("eco");
       slider.classList.remove("blue");
-      wrap.style.setProperty("--fill", "14%");
-      wrap.style.setProperty("--fill-color", "#16a34a");
+      wrap.style.setProperty("--fill", "0%");
+      wrap.style.setProperty("--eco", "100%");
       return;
     }
     const ratio = levels.length > 1 ? index / (levels.length - 1) : 1;
     slider.classList.add("blue");
     slider.classList.remove("eco");
     wrap.style.setProperty("--fill", `${(ratio * 100).toFixed(1)}%`);
-    wrap.style.setProperty("--fill-color", "#3878f0");
+    wrap.style.setProperty("--eco", "0%");
   };
-  // v3.53.1 收拢：THINK_CHIP_RAMP 蓝系四阶插值表与 chipColor 删除（挡位文案改默认轻灰+active 亮白，
-  // 用户令「简洁」参考客户端美学——渐进色是「每个挡都想被看见」的堆砌，极简=只有当前挡亮）
+  // 挡位 chips 颜色与轨道色系统一：eco=深绿；默认=灰白；其余按 index 蓝系四阶插值（白→浅蓝→蓝→深蓝）
+  // v3.25.1 配色追改：蓝系渐进基色齐步换 Codex 图提取纯蓝 #3878f0 族（浅蓝 #9db4f7/深蓝 #1e3a8a）
+  const THINK_CHIP_RAMP = [[203, 213, 225], [157, 180, 247], [56, 120, 240], [30, 58, 138]];
+  const chipColor = (index, count) => {
+    if (index === 1 || count <= 2) return "rgb(203, 213, 225)";
+    const t = Math.max(0, Math.min(1, (index - 1) / Math.max(1, count - 2)));
+    const s = t * 3;
+    const seg = Math.min(2, Math.floor(s));
+    const frac = s - seg;
+    const c = THINK_CHIP_RAMP[seg];
+    const n = THINK_CHIP_RAMP[seg + 1];
+    const mix = (a, b, t2) => Math.round(a + (b - a) * t2);
+    return `rgb(${mix(c[0], n[0], frac)}, ${mix(c[1], n[1], frac)}, ${mix(c[2], n[2], frac)})`;
+  };
   // v3.25.1：挡位渲染改为「轨道内刻度点 + 下方文案」双层，同一几何函数定位（thinkMarkLefts）——
   // 原 renderChips 的 flex space-between 文字中心与 thumb 中心有系统性偏差，本版三点重合；
-  // v3.53.1：渐进色语义终结（挡位文案插值删除=单色轻灰+active 亮白，与轨道单色细条同轮极简）。
+  // chips 渐进色语义保留（文字沿用 chipColor 插值，eco=深绿/默认=灰白/其余蓝系四阶）。
   // 不读 clientWidth（hidden 态渲染时 clientWidth=0 会让几何疯狅——calc 表达式免疫时序，见 thinkMarkLefts 注）
   const renderTrackMarks = (ticksRow, labelsRow, levels, activeIndex) => {
     const lefts = thinkMarkLefts(levels.length);
@@ -5512,7 +5522,7 @@ async function refreshComposerModePopup() {
       label.className = `think-level${index === activeIndex ? " active" : ""}`;
       label.textContent = level.label;
       label.title = level.hint || "";
-      label.style.color = index === activeIndex ? "#e5e7eb" : "";   // v3.53.1 收拢：挡位文案去蓝系四阶插值——默认轻灰（CSS .think-level），active 亮白（用户令「简洁」参考客户端美学）
+      label.style.color = level.id === "eco" ? "rgb(22, 101, 52)" : chipColor(index, levels.length);
       label.style.left = left;
       // 挡位文案全表中心锚（v3.25.2 装机位移修复，用户拍板 A）：文字中心=刻度中心=胶囊中心三点重合——
       // v3.25.1 终版首尾「贴端对齐」（07e6c2e 吸收 DeepSeek 令）实锤位移：首挡文字左缘压在胶囊中心线上
@@ -5623,7 +5633,7 @@ async function refreshComposerModePopup() {
     slider.type = "range";
     slider.className = "think-slider think-group-slider";
     slider.min = "0"; slider.max = String(levels.length - 1); slider.step = "1"; slider.value = "0";
-    const wrap = document.createElement("div"); // 轨道渐变变量的消费者（renderSliderTheme 写 slider.parentElement 的 --fill/--fill-color）
+    const wrap = document.createElement("div"); // 轨道渐变变量的消费者（renderSliderTheme 写 slider.parentElement 的 --fill/--eco）
     wrap.className = "think-track-wrap";
     const ticksRow = document.createElement("div");
     ticksRow.className = "think-ticks";
