@@ -99,6 +99,7 @@ const OBFUSCATE_FILES = {
     "main/browser-agent.cjs",   // 浏览器操作执行器：browser_control 主进程侧（v3.52.0 工具二期）——新主进程模块必登记
     "main/knowledge-base.cjs",  // 内置知识库：knowledge_search 检索后端（v3.53.0 知识库）——新主进程模块必登记
     "main/desktop-agent.cjs",   // 桌面操作执行器：desktop_control 主进程侧（v3.53.0 工具三期）——新主进程模块必登记
+    "main/tool-approval.cjs",   // 工具审批执行层：危险分类/记忆名单/决策矩阵（v3.54.0）——新主进程模块必登记
     "main/skills-library.cjs",  // 技能库：技能自生长三层落库+system prompt 注入（v3.50.0）
     "main/agent-pool.cjs",      // 多 AI 对话（工作）：Agent 池与工作组建档（v3.35.6 模块一）
     "main/workgroup-chat.cjs",  // 多 AI 对话（工作）：群聊引擎与 Sub-Agent 包工头（v3.35.6 模块三四）

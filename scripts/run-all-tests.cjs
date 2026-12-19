@@ -25,6 +25,7 @@ const EXTRA_TESTS = [
   "test-bytecode-fallback.cjs",
   "test-claude-launch-diagnostics.cjs",
   "test-proxy-connectivity.cjs",
+  "test-tool-approval.cjs",
   "test-signal-chain.cjs",
   "test-tier2-modules.cjs"
 ];

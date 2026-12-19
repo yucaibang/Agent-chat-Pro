@@ -270,7 +270,10 @@ async function runCloudMemberTurn(ctx, agent, input, group, rosterNames) {
               // v3.50.0：四件套随行——schedule_task 群聊只开放管理（schedulerExecutor 注入 create 被锁），
               // http_request 内网开关与单聊同源
               schedulerExecutor: toolsInfo.schedulerExecutor,
-              allowPrivateNetwork: toolsInfo.allowPrivateNetwork
+              allowPrivateNetwork: toolsInfo.allowPrivateNetwork,
+              // v3.54.0：run_command 审批闸与单聊同源（deps.cloudApprovalGate 由 main.cjs groupDeps 注入；
+              // SSH/本机链不注入=bypass 语义与 mode-defaults 定案一致）
+              approvalGate: ctx.deps.approvalGate
             });
             card.status = "completed";
             card.result = String(output).slice(0, 400);

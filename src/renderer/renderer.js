@@ -5996,30 +5996,11 @@ async function refreshComposerModePopup() {
     }
   };
 
-  // 工作模式快捷切换（三内置 chips）。v3.49.2（用户令）：模式管理功能（编辑/导入/导出）
-  // 整链移除——模式切换仅剩内置三 chips（自定义模式时代功能下线，modes.json 旧自定义数据不再增删）
+  // v3.54.0（用户令 2026-12-19「将思考程度滑动菜单下面的三个权限选择单独做一个按钮」）：
+  // 三内置 chips 迁出思考面板——模式切换入口=composer 权限菜单（#permission-selector，
+  // GPT 式三选项浮层）。思考面板回归纯思考调节；modesRow/id 保留为空位锚（桥版兼容）。
   modesRow.replaceChildren();
   slider.onchange = null;
-  const modesRaw = window._cachedModes && window._cachedModes.length ? window._cachedModes : await window.agentChatPro.listModes();
-  const modes = Array.isArray(modesRaw) ? modesRaw : []; // 防御：列表接口异常返回时不炸（回归套 mock 教训）
-  for (const mode of modes.filter((m) => m.isBuiltIn)) {
-    const chip = document.createElement("button");
-    chip.type = "button";
-    chip.className = `think-mode-chip${mode.id === currentModeId ? " active" : ""}`;
-    chip.innerHTML = `<span class="think-mode-chip-icon">${mode.icon}</span>${mode.name}`;
-    chip.title = mode.description || "";
-    chip.addEventListener("click", async () => {
-      currentModeId = mode.id;
-      updateModeDisplay(mode);
-      await refreshModeSelector();
-      try {
-        const settings = await window.agentChatPro.saveSettings({ ...(await window.agentChatPro.loadSettings()), workModeId: mode.id });
-        populateSettings(settings);
-      } catch (error) { setConnection("模式切换失败：" + error.message, "error"); }
-      await refreshComposerModePopup();
-    });
-    modesRow.append(chip);
-  }
 
   await buildSlider();
 }
@@ -6656,6 +6637,14 @@ function updateModeDisplay(mode) {
     elements.composerModeTrigger.title = `${mode.name}：${mode.description}`;
     elements.composerModeTrigger.className = `composer-mode-trigger ${mode.skipPermissions ? "automatic" : "safe"}`;
   }
+  // v3.54.0：权限菜单 trigger 同步（图标+模式名胶囊，与 composerModeTrigger 同权渲染、独占 face）
+  const permTriggerEl = document.querySelector("#composer-permission-trigger");
+  if (permTriggerEl) {
+    permTriggerEl.textContent = mode.icon;
+    permTriggerEl.dataset.label = mode.name;
+    permTriggerEl.title = `${mode.name}：${mode.description}`;
+    permTriggerEl.className = `composer-permission-trigger ${mode.skipPermissions ? "automatic" : "safe"}`;
+  }
   // 同步更新聊天区模式 badge（v3.49.0 任务#6：badge 元素已随头部文案删除——守卫空转）
   const badge = document.querySelector("#chat-mode-badge");
   if (badge) {
@@ -6674,6 +6663,239 @@ function updateModeDisplay(mode) {
 document.addEventListener("click", (event) => {
   if (!event.target.closest(".mode-selector")) closeModeDropdown();
 });
+
+/* ── v3.54.0 权限菜单（GPT 式三选项浮层，用户令 2026-12-19）────────────────────
+   AI 执行命令应如何核准？要求核准=按需审批(eco) / 代我核准=高危审批(regular) / 完全存取权=完全权限(automatic)。
+   菜单序=严→宽（GPT 图1 形态）；选中项橙勾；底部=审批记忆一览+清空。
+   选「完全存取权」且当前思考挡位最高 → 图2 式警告弹窗（permission-warning-dialog）确认才落档。 */
+
+let permissionPopupOpen = false;
+const permissionPopupPress = { inside: false };
+const PERMISSION_MENU_TEXT = {
+  eco: { name: "要求核准", desc: "执行任何命令前都会先询问" },
+  regular: { name: "代我核准", desc: "仅对检测为可能高危的操作要求核准（永久删除 / 高危指令 / 修改系统文件）" },
+  automatic: { name: "完全存取权", desc: "可不受限制地执行命令、访问互联网和电脑上的任何文件" }
+};
+
+// 「思考程度最高」判定：单聊=主滑条处于最高挡；群聊=任一成员滑条最高（宁弹勿漏）
+function isThinkingAtTopLevel() {
+  const slider = document.querySelector("#think-slider");
+  if (slider && !slider.disabled && slider.max !== "0" && Number(slider.value) === Number(slider.max)) return true;
+  const groupRows = document.querySelectorAll("#think-group-rows input[type=range]");
+  for (const member of groupRows || []) {
+    if (!member.disabled && member.max !== "0" && Number(member.value) === Number(member.max)) return true;
+  }
+  return false;
+}
+
+function showPermissionWarningDialog() {
+  return new Promise((resolve) => {
+    const dialog = document.querySelector("#permission-warning-dialog");
+    if (!dialog || !dialog.showModal) { resolve(false); return; }
+    const cancel = dialog.querySelector("#pw-cancel");
+    const confirm = dialog.querySelector("#pw-confirm");
+    const done = (value) => {
+      try { dialog.close(); } catch { /* dialog 已关 */ }
+      cancel?.removeEventListener("click", onCancel);
+      confirm?.removeEventListener("click", onConfirm);
+      dialog.removeEventListener("cancel", onCancelEvent);
+      resolve(value);
+    };
+    const onCancel = () => done(false);
+    const onConfirm = () => done(true);
+    const onCancelEvent = (event) => { event.preventDefault(); done(false); };
+    cancel?.addEventListener("click", onCancel);
+    confirm?.addEventListener("click", onConfirm);
+    dialog.addEventListener("cancel", onCancelEvent); // Esc=取消
+    try { dialog.showModal(); } catch { resolve(false); }
+  });
+}
+
+async function applyWorkModeChoice(mode) {
+  // v3.54.0（用户令）：「思考程度最高+完全权限」组合 → 图2 式警告弹窗，确认才落档
+  if (mode.id === "automatic" && isThinkingAtTopLevel()) {
+    const confirmed = await showPermissionWarningDialog();
+    if (!confirmed) return;
+  }
+  currentModeId = mode.id;
+  const resolved = (window._cachedModes || []).find((m) => m.id === mode.id) || mode;
+  updateModeDisplay(resolved);
+  await refreshModeSelector();
+  try {
+    const settings = await window.agentChatPro.saveSettings({ ...(await window.agentChatPro.loadSettings()), workModeId: mode.id });
+    populateSettings(settings);
+  } catch (error) { setConnection("模式切换失败：" + error.message, "error"); }
+  await refreshComposerModePopup();
+}
+
+async function renderPermissionMenu() {
+  const list = document.querySelector("#permission-list");
+  const foot = document.querySelector("#permission-memory-foot");
+  if (!list) return;
+  list.innerHTML = "";
+  let modes = window._cachedModes;
+  if (!Array.isArray(modes) || !modes.length) {
+    try { modes = await window.agentChatPro.listModes(); window._cachedModes = modes; } catch { modes = []; }
+  }
+  const builtins = (Array.isArray(modes) ? modes : []).filter((m) => m.isBuiltIn);
+  // GPT 菜单序：严→宽（要求核准=eco / 代我核准=regular / 完全存取权=automatic）
+  const order = { eco: 0, regular: 1, automatic: 2 };
+  const shown = builtins.slice().sort((a, b) => ((order[a.id] ?? 9) - (order[b.id] ?? 9)));
+  const currentId = currentModeId || "regular";
+  for (const mode of shown) {
+    const text = PERMISSION_MENU_TEXT[mode.id] || { name: mode.name, desc: mode.description || "" };
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = `permission-option${mode.id === currentId ? " active" : ""}`;
+    row.innerHTML = `<span class="permission-option-name"></span><span class="permission-option-desc"></span><span class="permission-check">✔</span>`;
+    row.querySelector(".permission-option-name").textContent = text.name;
+    row.querySelector(".permission-option-desc").textContent = text.desc;
+    row.addEventListener("click", async () => {
+      closePermissionPopup();
+      await applyWorkModeChoice(mode);
+    });
+    list.append(row);
+  }
+  // 底部：审批记忆一览+清空（清空后所有命令重新审批）
+  if (foot) {
+    foot.innerHTML = "";
+    try {
+      const mem = await window.agentChatPro.listToolApprovalMemory();
+      const categoryNames = { delete: "永久删除", system: "系统修改", dangerous: "高危指令" };
+      const line = document.createElement("div");
+      line.className = "permission-memory-line";
+      line.textContent = `已放行记忆：${mem.commands || 0} 条命令 · ${(mem.categories || []).map((c) => categoryNames[c] || c).join("/") || "无"}`;
+      line.title = mem.items && mem.items.length ? `最近放行：\n${mem.items.slice(-5).join("\n")}` : "";
+      const clearBtn = document.createElement("button");
+      clearBtn.type = "button";
+      clearBtn.className = "permission-memory-clear";
+      clearBtn.textContent = "清空";
+      clearBtn.title = "清除全部审批记忆（之后所有命令重新审批）";
+      clearBtn.addEventListener("click", async () => {
+        clearBtn.disabled = true;
+        try {
+          await window.agentChatPro.clearToolApprovalMemory();
+          setConnection("审批记忆已清空，之后所有命令将重新审批", "connected");
+        } catch (error) { setConnection("审批记忆清空失败：" + error.message, "error"); }
+        clearBtn.disabled = false;
+        await renderPermissionMenu();
+      });
+      foot.append(line, clearBtn);
+    } catch { /* 通道异常静默（桥版兼容） */ }
+  }
+}
+
+function closePermissionPopup() {
+  permissionPopupOpen = false;
+  const popup = document.querySelector("#permission-popup");
+  if (popup) popup.hidden = true;
+}
+
+const permTrigger = document.querySelector("#composer-permission-trigger");
+if (permTrigger) {
+  permTrigger.addEventListener("click", async (event) => {
+    event.stopPropagation();
+    permissionPopupOpen = !permissionPopupOpen;
+    const popup = document.querySelector("#permission-popup");
+    if (permissionPopupOpen) await renderPermissionMenu();
+    if (popup) popup.hidden = !permissionPopupOpen;
+  });
+}
+document.addEventListener("pointerdown", (event) => {
+  permissionPopupPress.inside = Boolean(event.target?.closest?.("#permission-selector"));
+});
+document.addEventListener("click", (event) => {
+  if (permissionPopupOpen && !permissionPopupPress.inside && !event.target.closest("#permission-selector")) closePermissionPopup();
+});
+
+/* ── v3.54.0 工具审批嵌卡（审批执行层交互端，用户令 2026-12-19）────────────────
+   主进程 cloudApprovalGate 前台（isFocused && !isMinimized）时经 IPC 推送：
+   卡片=「你允许 AI 要执行以下命令吗？」+命令+危险标签+选项（三类记忆文案按需出现）。
+   ↑↓ 键或 W,S 键移动高亮、Enter 确认、Esc=拒绝；鼠标可直接点选。
+   最小化/失焦时主进程走 dialog 弹窗兜底（本卡不出现）；2 分钟无应答主进程超时拒并推送关卡。 */
+
+const approvalQueue = []; // 待审队列（并发审批顺序显示）
+let approvalCurrent = null;
+let approvalHighlight = 0;
+
+function hideApprovalCard() {
+  approvalCurrent = null;
+  const card = document.querySelector("#approval-card");
+  if (card) card.hidden = true;
+  document.removeEventListener("keydown", approvalKeysHandler);
+}
+
+function showNextApproval() {
+  const card = document.querySelector("#approval-card");
+  if (!card) { approvalQueue.length = 0; return; }
+  const next = approvalQueue.shift();
+  if (!next) { hideApprovalCard(); return; }
+  approvalCurrent = next;
+  approvalHighlight = 0;
+  card.querySelector("#approval-command").textContent = next.command;
+  const riskEl = card.querySelector("#approval-risk");
+  riskEl.hidden = !next.riskLabel;
+  riskEl.textContent = next.riskLabel ? `（${next.riskLabel}）` : "";
+  const optionsEl = card.querySelector("#approval-options");
+  optionsEl.innerHTML = "";
+  next.options.forEach((option, index) => {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = `approval-option${index === 0 ? " highlighted" : ""}${option.scope === "deny" ? " deny" : ""}`;
+    row.textContent = option.label;
+    row.addEventListener("click", () => answerApproval(option));
+    optionsEl.append(row);
+  });
+  card.hidden = false;
+  document.addEventListener("keydown", approvalKeysHandler);
+}
+
+function answerApproval(option) {
+  if (!approvalCurrent || !option) return;
+  const id = approvalCurrent.id;
+  hideApprovalCard();
+  try { window.agentChatPro.answerToolApproval({ id, choice: { scope: option.scope } }).catch(() => {}); } catch { /* 桥版兼容 */ }
+  showNextApproval();
+}
+
+const approvalKeysHandler = (event) => {
+  if (!approvalCurrent) return;
+  const tag = (event.target && event.target.tagName) || "";
+  if (tag === "INPUT" || tag === "TEXTAREA") return; // 输入框打字不被审批键抢焦点
+  const key = event.key;
+  const count = (approvalCurrent.options || []).length;
+  if (key === "ArrowUp" || key === "w" || key === "W") {
+    event.preventDefault();
+    approvalHighlight = (approvalHighlight - 1 + count) % count;
+  } else if (key === "ArrowDown" || key === "s" || key === "S") {
+    event.preventDefault();
+    approvalHighlight = (approvalHighlight + 1) % count;
+  } else if (key === "Enter") {
+    event.preventDefault();
+    answerApproval(approvalCurrent.options[approvalHighlight] || { scope: "none" });
+    return;
+  } else if (key === "Escape") {
+    event.preventDefault();
+    answerApproval({ scope: "deny" });
+    return;
+  } else {
+    return;
+  }
+  const rows = document.querySelectorAll("#approval-options .approval-option");
+  rows.forEach((el, i) => el.classList.toggle("highlighted", i === approvalHighlight));
+};
+
+try {
+  window.agentChatPro.onToolApprovalShow((payload) => {
+    approvalQueue.push(payload || {});
+    if (!approvalCurrent) showNextApproval();
+  });
+  window.agentChatPro.onToolApprovalClose(({ id } = {}) => {
+    if (approvalCurrent && approvalCurrent.id === id) hideApprovalCard();
+    const idx = approvalQueue.findIndex((p) => p && p.id === id);
+    if (idx >= 0) approvalQueue.splice(idx, 1);
+  });
+} catch { /* 桥版兼容：通道缺失时不炸渲染层 */ }
 
 // ── 网络配置 UI ─────────────────────────────────
 

@@ -239,7 +239,8 @@ async function runBehaviorTests() {
     assert.ok(typeof GATE().close === "function", "closeComposerModePopup 应可达");
     assert.ok(typeof GATE().setOpen === "function", "open 态 setter 应可达");
     // v3.50.0：技能面板（#skill-selector）加入第二个顶层 pointerdown 点外关闭监听（与模式弹层同型）
-    assert.ok(pointerHandlers().length === 2, "顶层应注册恰好 2 个 pointerdown handler（模式弹层+技能面板）");
+    // v3.54.0：权限菜单（#permission-selector）加入第三个同型监听
+    assert.ok(pointerHandlers().length === 3, "顶层应注册恰好 3 个 pointerdown handler（模式弹层+技能面板+权限菜单）");
     assert.ok(clickHandlers().length >= 1, "click handler 应注册在");
   });
 

@@ -46,6 +46,16 @@ contextBridge.exposeInMainWorld("agentChatPro", {
   onTaskSchedulerActivated: (handler) => ipcRenderer.on("task-scheduler:activated", (_event, payload) => {
     try { handler(payload || {}); } catch { /* 同上 */ }
   }),
+  // v3.54.0 工具审批执行层（「真正做到高危审批/按需审批」）：前台嵌卡 ↔ 主进程审批闸
+  onToolApprovalShow: (handler) => ipcRenderer.on("tool-approval:show", (_event, payload) => {
+    try { handler(payload || {}); } catch { /* 渲染层异常不炸 IPC 通道 */ }
+  }),
+  onToolApprovalClose: (handler) => ipcRenderer.on("tool-approval:close", (_event, payload) => {
+    try { handler(payload || {}); } catch { /* 同上 */ }
+  }),
+  answerToolApproval: (payload) => ipcRenderer.invoke("tool-approval:answer", payload),
+  listToolApprovalMemory: () => ipcRenderer.invoke("tool-approval:memory:list"),
+  clearToolApprovalMemory: () => ipcRenderer.invoke("tool-approval:memory:clear"),
   // ── 模型管理 IPC ──
   getModelStatus: () => ipcRenderer.invoke("model:status"),
   initializeModelAdminPassword: (input) => ipcRenderer.invoke("model:initialize-password", input),

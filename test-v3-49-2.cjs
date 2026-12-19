@@ -126,7 +126,9 @@ async function runAnchorTests() {
     assert.ok(rendererSrc.includes("async function refreshModeSelector()"), "refreshModeSelector 本体在册（纯缓存刷新）");
     assert.ok(rendererSrc.includes("window._cachedModes = await window.agentChatPro.listModes();"), "缓存刷新形态在册");
     assert.ok(!rendererSrc.includes("#mode-list"), "#mode-list 死元素引用清零");
-    assert.ok(rendererSrc.includes("modesRow.append(chip);"), "思考面板三内置 chips 渲染在册（模式切换唯一入口）");
+    // v3.54.0 滚更（用户令）：三 chips 迁出思考面板=composer 权限菜单唯一入口（GPT 式三选项）
+    assert.ok(!rendererSrc.includes("modesRow.append(chip);"), "chips 渲染链已迁出（v3.54.0）");
+    assert.ok(rendererSrc.includes("renderPermissionMenu") && rendererSrc.includes("applyWorkModeChoice"), "权限菜单渲染+选择链在册（模式切换唯一入口）");
     assert.ok(rendererSrc.includes("workModeId: mode.id"), "workModeId 切换保存链在册");
     assert.ok(rendererSrc.includes("isBuiltIn"), "内置挡判定在册");
   });

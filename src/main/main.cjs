@@ -83,6 +83,7 @@ const { fetchProviderModels } = require("./cloud-models.cjs");
 // v3.36.0 输入栏「听说」：麦克风采好的 WAV 转发云端转录端点（复用已保存云配置，零新增配置）
 const { transcribeAudio, asrInfoFor } = require("./voice-transcribe.cjs");
 const { executeToolCall, toolDefinitions, MAX_TOOL_ROUNDS } = require("./cloud-tools.cjs");
+const toolApproval = require("./tool-approval.cjs");
 // v3.24.0 模型思考调节：挡位表 + 请求体注入（四字段族）；ask_user 提问约定拼进云端 system prompt
 const { resolveThinkingProfile, normalizeThinkingChoices } = require("./thinking-levels.cjs");
 const { ASK_USER_HINT, SAVE_SKILL_HINT, VISUAL_HINT, createAskUserRegistry, ASK_USER_TIMEOUT, ASK_USER_STOPPED, normalizeAskOption } = require("./cloud-tools.cjs");
@@ -586,6 +587,104 @@ app.whenReady().then(async () => {
     writeLog("desktop_agent_start_failed", { error: String(error && error.message || error) });
     desktopAgent = null;
   }
+  // ── v3.54.0 工具审批执行层（用户令「真正做到高危审批/按需审批」）──────────────
+  // cloudApprovalGate 注入云端单聊/群聊 executeToolCall 的 run_command 前置闸：
+  //   automatic → 放行；regular → 记忆命中或分类 none 放行，其余送审；eco → 仅记忆命中放行。
+  // 送审通道：前台（isFocused && !isMinimized）=渲染端输入框下方嵌卡（↑↓/W,S 选择+Enter 确认/Esc 拒绝，
+  // 用户拍板交互 2026-12-19）；最小化/失焦=主进程 dialog 弹窗兜底。无应答 120 秒=拒绝（防 AI 永挂）。
+  // 记忆名单=userData/tool-approval-memory.json（精确命令/删除类首词/大类三层，设置面走通道清除）。
+  // 拒绝不 throw——闸返回 {allow:false}，cloud-tools 转写「未获得执行权限」交给模型改道。
+  let approvalSeq = 0;
+  const pendingApprovalAnswers = new Map();
+  const approvalMemoryDir = () => app.getPath("userData");
+  ipcMain.handle("tool-approval:answer", (_event, payload) => {
+    const id = Number(payload && payload.id);
+    const resolver = pendingApprovalAnswers.get(id);
+    if (resolver) {
+      pendingApprovalAnswers.delete(id);
+      resolver((payload && payload.choice) || { scope: "deny" });
+    }
+    return { ok: true };
+  });
+  ipcMain.handle("tool-approval:memory:list", () => {
+    const mem = toolApproval.loadMemory(approvalMemoryDir());
+    return { commands: mem.commands.length, tokens: mem.tokens.length, categories: mem.categories, items: mem.commands.slice(-20), updatedAt: mem.updatedAt };
+  });
+  ipcMain.handle("tool-approval:memory:clear", () => {
+    toolApproval.saveMemory(approvalMemoryDir(), toolApproval.emptyMemory());
+    writeLog("tool_approval_memory_cleared", {});
+    return { ok: true };
+  });
+  const cloudApprovalGate = async ({ name, args }) => {
+    const command = String(args?.command || "").trim();
+    if (!command) return { allow: true }; // 空命令交 toolRunCommand 自己报「缺少 command」
+    const modeId = getSettings().workModeId || "regular";
+    if (modeId === "automatic") {
+      writeLog("tool_approval_skip", { mode: modeId, command: command.slice(0, 120) });
+      return { allow: true };
+    }
+    const classified = toolApproval.classifyCommand(command);
+    const memory = toolApproval.loadMemory(approvalMemoryDir());
+    if (toolApproval.memoryAllows(memory, { command, risk: classified.risk, head: classified.token })) {
+      writeLog("tool_approval_memory_allow", { mode: modeId, risk: classified.risk, command: command.slice(0, 120) });
+      return { allow: true };
+    }
+    if (modeId === "regular" && classified.risk === "none") {
+      writeLog("tool_approval_auto_allow", { mode: modeId, command: command.slice(0, 120) });
+      return { allow: true };
+    }
+    const options = toolApproval.buildOptions(classified.risk);
+    const riskLabel = classified.label || "工具命令执行";
+    const window = BrowserWindow.getAllWindows().find((item) => !item.isDestroyed()) || null;
+    const inFocus = Boolean(window && !window.isMinimized() && window.isFocused());
+    const id = ++approvalSeq;
+    writeLog("tool_approval_ask", { id, mode: modeId, risk: classified.risk, focused: inFocus, command: command.slice(0, 200) });
+    let choice = null;
+    if (inFocus && window) {
+      window.webContents.send("tool-approval:show", { id, command, riskLabel, options });
+      const answerPromise = new Promise((resolve) => { pendingApprovalAnswers.set(id, resolve); });
+      const timer = setTimeout(() => {
+        const resolver = pendingApprovalAnswers.get(id);
+        if (resolver) { pendingApprovalAnswers.delete(id); resolver(null); }
+      }, toolApproval.APPROVAL_TIMEOUT_MS);
+      const answered = await answerPromise;
+      clearTimeout(timer);
+      if (answered) choice = answered;
+      if (!answered) { try { window.webContents.send("tool-approval:close", { id }); } catch { /* 窗已释放 */ } }
+    } else {
+      const buttons = options.map((o) => o.label);
+      const showArgs = window ? [window, {
+        type: "warning",
+        title: "允许执行命令？",
+        message: "你允许 AI 要执行以下命令吗？",
+        detail: `${command}\n\n（${riskLabel}）`,
+        buttons,
+        defaultId: buttons.length - 2,
+        cancelId: buttons.length - 1,
+        noLink: true
+      }] : [{
+        type: "warning",
+        title: "允许执行命令？",
+        message: "你允许 AI 要执行以下命令吗？",
+        detail: `${command}\n\n（${riskLabel}）`,
+        buttons,
+        defaultId: buttons.length - 2,
+        cancelId: buttons.length - 1,
+        noLink: true
+      }];
+      const result = await dialog.showMessageBox(...showArgs);
+      choice = options[result.response] ? { scope: options[result.response].scope } : { scope: "deny" };
+    }
+    writeLog("tool_approval_answer", { id, scope: choice?.scope, risk: classified.risk });
+    if (!choice) return { allow: false, message: "审批超时（2 分钟无应答），本次命令未获执行。" };
+    if (choice.scope === "deny") return { allow: false, message: "用户在审批中拒绝了本次命令执行。" };
+    if (choice.scope === "command" || choice.scope === "delete-token" || choice.scope === "category") {
+      const mem = toolApproval.loadMemory(approvalMemoryDir());
+      toolApproval.recordFromChoice(mem, command, { risk: classified.risk, head: classified.token }, choice);
+      toolApproval.saveMemory(approvalMemoryDir(), mem);
+    }
+    return { allow: true };
+  };
   ipcMain.handle("settings:load", () => ({ ...getSettings(), conversationRecoveryNotice: getConversationRecoveryNotice() }));
   // v3.21.0 云端「拉取模型列表」：密钥用渲染层现值，留空时兜底已保存密钥（custom 用现填 baseUrl）
   // v3.49.1 自查修复（快捷切换模型浮层 custom 死胡同）：输入栏浮层对 custom 只传静态表 baseUrl=""，
@@ -1770,7 +1869,9 @@ app.whenReady().then(async () => {
                 browserExecutor: { run: (toolArgs) => browserToolRun(toolArgs) },
                 // v3.53.0：知识库检索（只读，与沙箱无关——双分支同走主进程）+桌面控制（本机，开关注册）
                 knowledgeSearch: { run: (toolArgs) => knowledgeToolRun(toolArgs) },
-                desktopExecutor: { run: (toolArgs) => desktopToolRun(toolArgs) }
+                desktopExecutor: { run: (toolArgs) => desktopToolRun(toolArgs) },
+                // v3.54.0：run_command 审批闸（高危审批/按需审批执行层，决策矩阵见 cloudApprovalGate）
+                approvalGate: cloudApprovalGate
               });
               card.status = "completed";
               card.result = String(output).slice(0, 400);
@@ -2293,6 +2394,8 @@ app.whenReady().then(async () => {
     // ── v3.37.0 群成员「各自干活」：工具执行组注入（跟随连接设置的全局工具开关；环境信息随行）──
     executeToolCall,
     toolDefinitions,
+    // v3.54.0：群聊 run_command 审批闸与单聊同源（决策矩阵见 cloudApprovalGate）
+    approvalGate: cloudApprovalGate,
     groupTools: () => {
       const cloudConfig = getCloudAiConfig();
       const toolsEnabled = Boolean(cloudConfig.toolsEnabled);

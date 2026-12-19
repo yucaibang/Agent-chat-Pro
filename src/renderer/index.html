@@ -205,11 +205,33 @@
             </div>
           </div>
         </div>
+        <!-- v3.54.0 权限菜单（用户令 2026-12-19：GPT 式三选项独立按钮——思考面板三 chips 迁出至此）：
+             AI 执行命令应如何核准？要求核准=按需审批(eco) / 代我核准=高危审批(regular) / 完全存取权=完全权限(automatic)。
+             选「完全存取权」且思考挡位最高时触发图2 式警告弹窗（permission-warning-dialog）。 -->
+        <div class="composer-mode-selector" id="permission-selector">
+          <button id="composer-permission-trigger" type="button" class="composer-permission-trigger" title="权限">🛡 权限</button>
+          <div class="permission-popup" id="permission-popup" hidden>
+            <div class="permission-head">AI 执行命令应如何核准？</div>
+            <div class="permission-list" id="permission-list"></div>
+            <div class="permission-foot" id="permission-memory-foot"></div>
+          </div>
+        </div>
         <button id="send" type="submit" class="send-button" title="发送" aria-label="发送消息">
           <svg class="send-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
           <svg class="stop-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" /></svg>
         </button>
       </form>
+
+      <!-- v3.54.0 工具审批嵌卡（「真正做到高危审批/按需审批」）：主进程 approvalGate 在前台时推送，
+           卡片在输入框正下方显示命令与选项；↑↓ 键或 W,S 键移动高亮、Enter 确认、Esc 拒绝；鼠标可直接点选。
+           最小化/失焦时主进程走 dialog 弹窗兜底，本卡不出现。 -->
+      <div id="approval-card" class="approval-card" hidden>
+        <div class="approval-title">你允许 AI 要执行以下命令吗？</div>
+        <div class="approval-risk" id="approval-risk"></div>
+        <pre class="approval-command" id="approval-command"></pre>
+        <div class="approval-options" id="approval-options"></div>
+        <div class="approval-hint">↑↓ 键或 W,S 键选择 · Enter 确认 · Esc 拒绝</div>
+      </div>
     </main>
 
       <!-- ── v3.24.6 开发面板（右侧实时观察 AI 编辑中的文件；三模式共用工具事件流）── -->
@@ -260,6 +282,26 @@
         <span class="dev-rail-label" id="dev-rail-label">开发</span>
       </aside>
       </div>
+
+    <!-- ── v3.54.0 完全权限警告弹窗（图2 GPT 形态，用户令 2026-12-19）：
+         思考挡位最高时切「完全存取权」触发——三卡列明放行面+风险提示，红色确认才落档 ── -->
+    <dialog id="permission-warning-dialog" class="permission-warning-dialog">
+      <div class="pw-head">
+        <span class="pw-warning-icon">⚠</span>
+        <span class="pw-title">要开启完全权限吗？</span>
+      </div>
+      <p class="pw-desc">AI 将能在未经你许可的情况下执行指令、使用互联网，并在这台电脑上的任何位置创建及编辑文件。这包括但不限于：</p>
+      <div class="pw-cards">
+        <div class="pw-card"><span class="pw-card-icon">📁</span><div><div class="pw-card-name">文件和文件夹</div><div class="pw-card-desc">读取、创建、修改、上传或删除这台电脑任何位置的文件。</div></div></div>
+        <div class="pw-card"><span class="pw-card-icon">⌨</span><div><div class="pw-card-name">终端指令</div><div class="pw-card-desc">执行指令、安装软件及变更系统设定。</div></div></div>
+        <div class="pw-card"><span class="pw-card-icon">🌐</span><div><div class="pw-card-name">互联网和已连接的应用</div><div class="pw-card-desc">访问网站、传送资料，并使用已启动的插件。</div></div></div>
+      </div>
+      <p class="pw-risk">这会带来敏感资料丢失或泄露、提示注入等风险。你可以随时在权限菜单切回其他两档。</p>
+      <div class="pw-actions">
+        <button type="button" class="pw-cancel" id="pw-cancel">取消</button>
+        <button type="button" class="pw-confirm" id="pw-confirm">⚠ 确认</button>
+      </div>
+    </dialog>
 
     <!-- ── 设置中心（v3.12.2：左导航 + 右内容）── -->
     <dialog id="settings-dialog">

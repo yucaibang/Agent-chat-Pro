@@ -1253,6 +1253,18 @@ async function executeToolCall(call, context) {
   const name = String(call.name || "");
   context?.onLog?.("cloud_tool_call", { name, arguments: JSON.stringify(args).slice(0, 300) });
 
+  // ── v3.54.0 审批闸（「真正做到高危审批/按需审批」——v3.25.1 语义定位至今补执行端）：
+  // run_command 执行前过 context.approvalGate（main.cjs 注入，SSH/本机 CLI 链不注入=bypass 语义不变）；
+  // 拒绝不 throw（防断工具循环），返回「未获得执行权限」让模型自行改道 ──
+  if (name === "run_command" && context?.approvalGate) {
+    const gated = await context.approvalGate({ name, args });
+    if (!gated || gated.allow === false) {
+      const denyText = `未获得执行权限：${(gated && gated.message) || "用户在审批中拒绝了本次命令执行。"}`;
+      context?.onLog?.("cloud_tool_denied", { name, command: String(args?.command || "").slice(0, 200) });
+      return denyText;
+    }
+  }
+
   // ── v3.22.0 沙箱分支：NAS Docker exec 通道（main.cjs 注入 sandboxExecutor） ──
   if (context?.sandboxExecutor?.enabled) {
     const executor = { run: context.sandboxExecutor.run };
