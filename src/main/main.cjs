@@ -85,7 +85,10 @@ const { transcribeAudio, asrInfoFor } = require("./voice-transcribe.cjs");
 const { executeToolCall, toolDefinitions, MAX_TOOL_ROUNDS } = require("./cloud-tools.cjs");
 // v3.24.0 模型思考调节：挡位表 + 请求体注入（四字段族）；ask_user 提问约定拼进云端 system prompt
 const { resolveThinkingProfile, normalizeThinkingChoices } = require("./thinking-levels.cjs");
-const { ASK_USER_HINT, SAVE_SKILL_HINT, createAskUserRegistry, ASK_USER_TIMEOUT, ASK_USER_STOPPED, normalizeAskOption } = require("./cloud-tools.cjs");
+const { ASK_USER_HINT, SAVE_SKILL_HINT, VISUAL_HINT, createAskUserRegistry, ASK_USER_TIMEOUT, ASK_USER_STOPPED, normalizeAskOption } = require("./cloud-tools.cjs");
+// v3.53.3 自查修复（发现 A）：上面原漏带 VISUAL_HINT——systemPrompt 拼接引用未 import 常量，
+// 云端单聊每轮发消息必炸 ReferenceError（v3.50.2 Bug A getSkillsDataDir 同型：TDZ 扫描器只查
+// 声明前使用、查不出未定义标识符，装机前自查补闸）。
 // v3.52.0 浏览器操作执行器（browser_control）——Electron 原生隐藏窗，登录态独立分区持久
 const { createBrowserAgent } = require("./browser-agent.cjs");
 // v3.53.0 内置知识库（knowledge_search）——node:sqlite FTS5+向量双路 RRF，零新增 npm 依赖

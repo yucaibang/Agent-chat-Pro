@@ -17,86 +17,106 @@ import { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
 
 const TOOL_CALL_TIMEOUT_MS_DEFAULT = 120_000;
 
-/** 12 件桥面工具定义（zod raw shape）。字段与主进程 cloud-tools.cjs OpenAI 定义保持同义。 */
-function buildToolDefinitions() {
+/** 12 件桥面工具定义（zod raw shape）。
+ *  v3.53.3 自查修复（发现 B）：字段名/语义必须与主进程 cloud-tools.cjs toolDefinitions 契约逐字对齐
+ *  （执行端 executeToolCall 只认契约字段名——v3.53.0 桥面 schema 四件自创字段（image_process 的
+ *  path/op/degrees/path_out、search_files 的 query、schedule_task 的 op/schedule/message/id、
+ *  web_search 的 count）全被执行端无视=桥链调用必炸或参数被吞；max_chars 等主进程不消费的
+ *  虚参数一律删除。真跑在主进程，schema 只是桥端 AI 的取参契约——两端同源才闭环）。 */
+export function buildToolDefinitions() {
   const text = (d) => z.string().describe(d);
+  const int = (d) => z.number().int().optional().describe(d);
   return [
     {
       name: "read_file",
-      description: "读取工作目录内一个文本文件的内容（≤512KB；二进制会被拒绝）。",
-      schema: { path: text("文件相对路径（工作目录内）"), max_chars: z.number().int().optional().describe("最大返回字符数（默认 200000）") }
+      description: "读取工作目录内文本文件的内容（最大 512KB，超出截断）。",
+      schema: { path: text("工作目录内的相对路径（也接受工作目录内的绝对路径）") }
     },
     {
       name: "write_file",
-      description: "在工作目录内写入一个文本文件（整文件覆盖写；路径须在工作目录内）。",
-      schema: { path: text("文件相对路径"), content: text("要写入的完整内容") }
+      description: "在工作目录内创建或覆盖写入文本文件（自动创建父目录）。",
+      schema: { path: text("工作目录内的相对路径"), content: text("要写入的完整文本内容") }
     },
     {
       name: "list_directory",
-      description: "列出工作目录内一个目录的条目（名称/类型/大小）。",
-      schema: { path: text("目录相对路径（空=工作目录根）").optional() }
+      description: "列出工作目录内某文件夹的内容（默认列出工作目录根）。",
+      schema: { path: text("工作目录内的相对文件夹路径，缺省为工作目录根").optional() }
     },
     {
       name: "web_fetch",
-      description: "抓取一个网页/接口并返回正文文本（静态抓取，带 UA；JS 重页面建议 browser_control）。",
-      schema: { url: text("完整网址（http/https）"), max_chars: z.number().int().optional().describe("最大返回字符数") }
+      description: "抓取网页并转为纯文本（http/https，跟随重定向，最大 2MB）。JS 重页面建议改用 browser_control。",
+      schema: { url: text("完整的 http/https URL") }
     },
     {
       name: "search_files",
-      description: "在工作目录内按关键词递归搜索文本文件（grep，返回匹配行与文件）。",
-      schema: { query: text("搜索关键词（正则或字面）"), pattern: text("文件名 glob 限制，如 *.md").optional() }
+      description: "在工作目录内按正则搜索文件内容（跨子目录递归，返回「文件:行号:行内容」命中清单）。不知道确切文件名/位置时先用它找到东西，再用 read_file 细读。",
+      schema: {
+        pattern: text("正则表达式（如 config|settings 或 TODO.*修复）"),
+        path: text("搜索起点文件夹（工作目录内相对路径，缺省为工作目录根）").optional(),
+        glob: text("文件名过滤通配（如 *.js、*.md；*=任意字符，? 单字符，** 跨层）").optional(),
+        case_insensitive: z.boolean().optional().describe("忽略大小写（默认 false）"),
+        max_results: int("命中行上限（默认 100，封顶 100）")
+      }
     },
     {
       name: "web_search",
-      description: "联网搜索（免费聚合链或用户配置的 Key 服务），返回标题/摘要/链接列表。",
-      schema: { query: text("搜索问题"), count: z.number().int().optional().describe("返回条数（默认 6）") }
+      description: "搜索网页并返回「标题/URL/摘要」清单（不知道确切网址时用）。仅当 web_search 失败时改用 web_fetch 直抓已知 URL。",
+      schema: {
+        query: text("搜索关键词（可含引号短语）"),
+        max_results: int("结果条数上限（默认 8，封顶 15）")
+      }
     },
     {
       name: "http_request",
-      description: "发起一次 HTTP 请求并返回状态与响应体（可访问用户内网=http_request 的 NAS 场景刚需）。",
+      description: "对任意 http/https 端点发起 REST 请求（家内 NAS 服务/自建 API 的标准调用法）。返回状态码+响应头摘要+响应体（512KB 截断）。",
       schema: {
-        url: text("完整网址（http/https）"),
-        method: text("GET/POST/PUT/DELETE（默认 GET）").optional(),
-        headers: z.record(z.string(), z.string()).optional().describe("请求头键值对"),
-        body: text("请求体文本（POST/PUT 时）").optional()
+        url: text("完整 URL（含 http:// 或 https://）"),
+        method: text("GET/POST/PUT/DELETE/PATCH/HEAD（默认 GET）").optional(),
+        headers: z.record(z.string(), z.string()).optional().describe("请求头键值对（如 {\"Authorization\": \"Bearer xxx\"}）"),
+        body: text("请求体文本（POST/PUT 时用；JSON 请求请把 Content-Type 写进 headers）").optional(),
+        timeout_ms: int("超时毫秒数（默认 15000，上限 60000）")
       }
     },
     {
       name: "schedule_task",
-      description: "创建/列出/删除用户的定时任务（ACP 本机能力，与沙箱无关）。",
+      description: "创建或管理定时任务：到点后应用会把任务的 prompt 自动发送到绑定的会话让 AI 继续执行（如每天 8:00 巡检日志）。应用关机/退出时任务不会被执行，重新打开后从下一个到达点继续。",
       schema: {
-        op: text("create/list/delete（默认 create）").optional(),
-        name: text("任务名（create/delete 必填）").optional(),
-        schedule: text("间隔或每日时刻（如 every 30m / 09:00 daily）").optional(),
-        message: text("到点发送给 AI 的消息").optional(),
-        mode_id: text("工作模式 ID（可选）").optional(),
-        id: text("任务 ID（delete 用）").optional()
+        action: text("create / list / delete / toggle（默认 create）").optional(),
+        name: text("任务名（如「每日日志巡检」；创建必填）").optional(),
+        mode: text("every=每隔 N 分钟 / daily=每天固定时刻（创建必填）").optional(),
+        interval_minutes: int("every 模式的间隔分钟数（≥1，≤1440）"),
+        daily_time: text("daily 模式的时刻 HH:MM（24 小时制，如 08:30）").optional(),
+        prompt: text("到点自动发送给 AI 的指令文本（创建必填，写清楚到点要做的事）").optional(),
+        task_name: text("list/delete/toggle 时指定目标任务名或返回的 id").optional(),
+        enabled: z.boolean().optional().describe("创建时是否立即启用（默认 true）")
       }
     },
     {
       name: "image_process",
-      description: "处理工作目录内图片：缩放/裁剪/旋转/格式转换/元信息（sharp 引擎）。",
+      description: "处理工作目录内的图片文件：缩放(resize)/格式转换(convert)/旋转(rotate)/读取元数据(meta)（sharp 引擎，仅本机模式可用）。输出写回工作目录内的指定路径。",
       schema: {
-        op: text("info/resize/rotate/convert").optional(),
-        path: text("图片相对路径"),
-        width: z.number().int().optional(),
-        height: z.number().int().optional(),
-        degrees: z.number().optional().describe("rotate 角度"),
-        format: text("convert 目标格式（png/jpeg/webp/avif）").optional(),
-        path_out: text("输出文件名（默认 <名>-<op>.<ext>）").optional()
+        action: text("resize / convert / rotate / meta（省略时按是否带 format 自动判断：有 format 走 convert，否则 meta）").optional(),
+        input: text("输入图片路径（工作目录内相对路径）"),
+        output: text("输出图片路径（省略=输入同目录加 _processed 后缀）").optional(),
+        width: int("resize 目标宽度（只给宽度则高度按比例）"),
+        height: int("resize 目标高度"),
+        fit: text("resize 适配：inside(不变形) / cover(裁切填满) / contain(留白填满)，默认 inside").optional(),
+        angle: int("rotate 角度 0~359 顺时针（常用 90/180/270）"),
+        format: text("convert 目标格式：jpeg / png / webp / avif / tiff").optional(),
+        quality: int("输出质量 1~100（默认 80；仅 jpeg/webp/avif/tiff 生效）")
       }
     },
     {
       name: "browser_control",
-      description: "操作 ACP 内置隐藏浏览器：打开网页/读取结构/执行 JS/截图/点按/填表（登录态独立持久）。",
+      description: "操作 ACP 内置隐藏浏览器窗口：打开网页/读取结构/执行 JS/截图/点按元素/填表（登录态独立持久）。纯静态页面优先用 web_fetch（更轻）。",
       schema: {
-        action: text("open/snapshot/eval/screenshot/click/type/close"),
-        url: text("open 的完整网址").optional(),
+        action: text("open(打开/导航) / snapshot(读页面结构文本) / eval(执行 JS 并返回结果) / screenshot(截图存盘) / click(点按 CSS 选择器) / type(填写输入框) / close(关闭窗口)"),
+        url: text("open 时的完整网址（仅 http/https）").optional(),
         selector: text("click/type 的 CSS 选择器").optional(),
-        text: text("type 填入的文本").optional(),
-        script: text("eval 的 JS 表达式（页面上下文，≤32KB）").optional(),
-        path: text("screenshot 保存路径（工作目录内）").optional(),
-        wait_ms: z.number().int().optional().describe("open 后额外等待毫秒（默认 800）")
+        text: text("type 要填入的文本").optional(),
+        script: text("eval 要执行的 JS 表达式（在页面上下文，返回值须可序列化；上限 32KB）").optional(),
+        path: text("screenshot 的保存路径（工作目录内相对路径，省略=browser-<时间戳>.png）").optional(),
+        wait_ms: int("open 后额外等待毫秒数（默认 800，上限 15000；JS 重页面给大些）")
       }
     },
     {
@@ -104,24 +124,24 @@ function buildToolDefinitions() {
       description: "在 ACP 内置知识库（用户资料库）中检索相关片段与出处。没有命中的内容不要编造。",
       schema: {
         query: text("检索问题或关键词"),
-        k: z.number().int().optional().describe("返回条数（默认 6，上限 20）")
+        k: int("返回条数（默认 6，上限 20）")
       }
     },
     {
       name: "desktop_control",
       description: "在用户桌面执行有限键鼠操作：截屏/点击（坐标）/输入/按键/滚动。写类动作需用户桌面级授权（首次弹窗）。禁系统键。",
       schema: {
-        action: text("screenshot/click/type_string/type_key/scroll"),
-        x: z.number().int().optional().describe("click 横坐标（像素）"),
-        y: z.number().int().optional().describe("click 纵坐标（像素）"),
-        button: text("left/right/middle（默认 left）").optional(),
-        double_click: z.boolean().optional(),
-        text: text("type_string 内容（≤2000 字符）").optional(),
-        key: text("type_key 按键名（如 enter/f5/a）").optional(),
-        modifiers: z.array(z.string()).optional().describe("组合键（仅 control/shift/alt）"),
-        dx: z.number().int().optional().describe("scroll 横向步数"),
-        dy: z.number().int().optional().describe("scroll 纵向步数（正=向下）"),
-        path: text("screenshot 保存文件名（工作目录内）").optional()
+        action: text("screenshot(截主屏存工作目录) / click(点按坐标) / type_string(输入文本) / type_key(按键) / scroll(滚轮)"),
+        x: int("click 的屏幕横坐标（像素）"),
+        y: int("click 的屏幕纵坐标（像素）"),
+        button: text("click 的鼠标键：left（默认）/ right / middle").optional(),
+        double_click: z.boolean().optional().describe("click 是否双击（默认 false）"),
+        text: text("type_string 的输入内容（≤2000 字符；非 ASCII 受键盘布局限制）").optional(),
+        key: text("type_key 的按键名（如 a / enter / f5 / escape；单个键，禁 win/meta 等系统键）").optional(),
+        modifiers: z.array(z.string()).optional().describe("type_key 的组合键（仅 control/shift/alt，如 [\"control\",\"a\"]）"),
+        dx: int("scroll 的横向步数（负=向左）"),
+        dy: int("scroll 的纵向步数（正=向下，负=向上）"),
+        path: text("screenshot 的保存文件名（工作目录内相对路径，省略=desktop-<时间戳>.png）").optional()
       }
     }
   ];

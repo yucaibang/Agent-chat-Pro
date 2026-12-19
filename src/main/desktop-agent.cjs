@@ -119,8 +119,12 @@ function createDesktopAgent({ onLog } = {}) {
         throw new Error("当前环境不支持 PNG 截图输出。");
       }
       const size = r.getScreenSize();
-      const relPath = validated.path ? `desktop-${validated.path.replace(/[\\/:*?"<>|]/g, "-")}` : "";
-      const name = relPath || `desktop-${Date.now()}.png`;
+      // v3.53.3 自查修复（发现 D）：path 参数不带 png/jpg 扩展名时自动补 .png（无扩展名/其他
+      // 扩展名都落 .png——robotjs saveImage 只出 png/jpg；产物进 image_process 等按扩展名消费链）
+      const sanitized = validated.path ? `desktop-${validated.path.replace(/[\\/:*?"<>|]/g, "-")}` : "";
+      const name = sanitized
+        ? (/\.(png|jpe?g)$/i.test(sanitized) ? sanitized : `${sanitized}.png`) // robotjs saveImage 仅支持 png/jpg——其余补 .png
+        : `desktop-${Date.now()}.png`;
       const absPath = resolveInsideWorkdir(workdir, name);
       const bitmap = r.captureScreen();
       r.saveImage(bitmap, absPath);

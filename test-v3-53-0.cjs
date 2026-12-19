@@ -44,6 +44,16 @@ const kbModule = require(path.join(ROOT, "src/main/knowledge-base.cjs"));
 const desktopModule = require(path.join(ROOT, "src/main/desktop-agent.cjs"));
 
 let failed = 0;
+// v3.52.x 起版本锚惯例：动态 ≥ 断言（bump 免手改守门）——逐段数值比较，等长语义
+const semverGe = (actual, base) => {
+  const a = String(actual).split(".").map(Number);
+  const b = String(base).split(".").map(Number);
+  for (let i = 0; i < 3; i += 1) {
+    if ((a[i] || 0) > (b[i] || 0)) return true;
+    if ((a[i] || 0) < (b[i] || 0)) return false;
+  }
+  return true;
+};
 const test = async (label, fn) => {
   try { await fn(); console.log(`  ✅ ${label}`); }
   catch (error) { failed += 1; console.error(`  ❌ ${label}\n${String(error && error.stack || error)}`); }
@@ -231,6 +241,47 @@ const test = async (label, fn) => {
     rt.abandonPending("test-clean");
     assert.strictEqual(rt.settle({ id: "never", text: "x" }), false, "无挂起 settle false");
   });
+  // v3.53.3 自查轮新增（发现 B 抓回闸）：桥面 schema 字段名与主进程 toolDefinitions 契约逐件全等
+  // ——v3.53.0 桥面四件自创字段（image_process/op·path·degrees·path_out、search_files/query、
+  // schedule_task/op·schedule·message·mode_id·id、web_search/count）被执行端无视=桥链调用必炸
+  // 或参数被吞，本轮机器对齐断言防再犯（两端同源才闭环）。
+  await test("桥面 schema 与主进程契约逐字段对齐：12 件字段集全等+必填语义抽查+虚参数负断言", async () => {
+    const mod = await import(`file://${path.join(ROOT, "src/bridge/bridge-tools.mjs").replace(/\\/g, "/")}?t=${Date.now()}`);
+    const mainDefs = cloudTools.toolDefinitions(false, true); // 契约面=基础 13+desktop_control=14
+    const contractProps = new Map(mainDefs.map((d) => [d.function.name, Object.keys(d.function?.parameters?.properties || {}).sort()]));
+    const contractedRequired = new Map(mainDefs.map((d) => [d.function.name, d.function?.parameters?.required || []]));
+    const bridgeDefs = mod.buildToolDefinitions();
+    assert.strictEqual(bridgeDefs.length, 12, "桥面 12 件");
+    for (const def of bridgeDefs) {
+      const expected = contractProps.get(def.name);
+      assert.ok(expected, `桥面件 ${def.name} 在主进程契约面在册`);
+      const got = Object.keys(def.schema).sort();
+      assert.deepStrictEqual(got, expected, `桥面 schema 字段与主进程契约一致：${def.name}（契约=${expected.join("|")}，桥面=${got.join("|")}）`);
+    }
+    // 必填语义抽查：zod 侧 safeParse(undefined) 失败=该字段在桥面仍必填（与契约 required 同义）
+    const requiredSample = [["read_file", "path"], ["search_files", "pattern"], ["image_process", "input"], ["web_search", "query"], ["desktop_control", "action"]];
+    for (const [toolName, field] of requiredSample) {
+      const schema = bridgeDefs.find((d) => d.name === toolName).schema;
+      const parse = schema[field].safeParse(undefined);
+      assert.strictEqual(parse.success, false, `${toolName}.${field} 桥面仍必填（契约 required=${contractedRequired.get(toolName).join("|")}）`);
+    }
+    // zod optional 同义抽查：契约 optional 字段桥面可缺省
+    const optionalSchema = bridgeDefs.find((d) => d.name === "list_directory").schema;
+    assert.strictEqual(optionalSchema.path.safeParse(undefined).success, true, "list_directory.path 桥面 optional（契约无 required）");
+    // 虚参数/自创字段清零负断言（运行时字段集口径——v3.53.0 四件自创字段与两件 max_chars 全不得残留；
+    // 不扫源码文本：修复注释自身合法提及这些名字）
+    const allFields = new Set(bridgeDefs.flatMap((d) => Object.keys(d.schema)));
+    for (const forbiddenField of ["max_chars", "path_out", "degrees", "mode_id", "op", "count"]) {
+      assert.strictEqual(allFields.has(forbiddenField), false, `桥面 schema 无自创/虚字段残留：${forbiddenField}`);
+    }
+  });
+  await test("main.cjs require 注入 VISUAL_HINT（v3.53.3 发现 A 闸：拼接链引用常量必须 import）", () => {
+    const requireLine = mainSrc.split("\n").find((l) => l.includes('require("./cloud-tools.cjs")') && l.includes("ASK_USER_HINT"));
+    assert.ok(requireLine, "systemPrompt 常量组 require 行在案");
+    assert.ok(requireLine.includes("VISUAL_HINT"), `require 列表必须含 VISUAL_HINT（v3.53.0 漏带=云端发消息 ReferenceError 必炸）
+      实际行：${requireLine.trim()}`);
+    assert.ok(requireLine.includes("SAVE_SKILL_HINT") && requireLine.includes("ASK_USER_HINT"), "同组其余常量仍在");
+  });
   await test("agent-sdk-bridge 四锚：import/条件挂载/acp_tool_result 手柄/回合计清挂起", () => {
     assert.ok(bridgeSrc.includes('createBridgeToolsServer'), "import 桥面件");
     assert.ok(bridgeSrc.includes("start.bridgeTools === true"), "显式 true 才挂（旧客户端零破坏）");
@@ -300,8 +351,8 @@ const test = async (label, fn) => {
   });
 
   console.log("── 交付链锚 ──");
-  await test("package.json：version 3.53.0/robotjs 依赖/asarUnpack robotjs/bridge extraResources 四件", () => {
-    assert.strictEqual(pkg.version, "3.53.0");
+  await test("package.json：version ≥3.53.0（semverGe 动态锚）/robotjs 依赖/asarUnpack robotjs/bridge extraResources 四件", () => {
+    assert.ok(semverGe(pkg.version, "3.53.0"), `version ${pkg.version} ≥ 3.53.0（动态锚=v3.52.x 起惯例，bump 免手改守门）`);
     assert.ok(pkg.dependencies.robotjs, "robotjs 依赖在案");
     assert.ok((pkg.dependencies.robotjs || "").startsWith("^0.9"), "robotjs 锁 0.9.x");
     const unpack = pkg.build.asarUnpack || [];
@@ -310,8 +361,8 @@ const test = async (label, fn) => {
     assert.ok(bridgeRes, "extraResources 桥资源段在案");
     assert.ok(bridgeRes.filter.includes("bridge-tools.mjs"), "桥 extraResources filter 必含 bridge-tools.mjs（装机实锤：漏则远端桥端拿不到桥面件——12 件 MCP 挂不上）");
   });
-  await test("README badge 版本滚更", () => {
-    assert.ok(readme.includes("badge/version-3.53.0-blue"), "README 版本 badge");
+  await test("README badge 版本随 package.json 同步（动态锚）", () => {
+    assert.ok(readme.includes(`badge/version-${pkg.version}-blue`), `README 版本 badge 与 version ${pkg.version} 同步`);
   });
 
   console.log(failed ? `\n❌ 未通过 ${failed} 项` : "\n🎉 v3.53.0 守门全绿");

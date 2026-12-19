@@ -27,7 +27,6 @@ const CHUNK_TARGET = 1200;            // 单 chunk 目标字符数（中文为�
 const CHUNK_MAX = 1800;
 const EMBED_BATCH = 8;                // 单批 embed 条数（nomic-embed-text 单输入 8192 token，充裕）
 const EMBED_TIMEOUT_MS = 60 * 1000;   // 111 ollama CPU 推理，给足
-const SEARCH_TIMEOUT_MS = 10 * 1000;
 const INDEX_THROTTLE_MS = 10 * 1000;  // ensureIndexed 节流（每条 AI 消息都会触发，扫描很轻但别刷）
 const VEC_MIN_SIM = 0.7;              // 向量候选阈值（nomic-embed 中文余弦区分度弱：无关句实测也 0.52~0.71，0.7 阈下向量路只作辅路；
                                       // 真实相关查询主力=FTS+LIKE 兜底。设置端换 bge-m3 等强区分模型后阈值自动受益）
@@ -125,10 +124,11 @@ function createKnowledgeBase({ dbPath, defaultDir, settingsGet, onLog } = {}) {
   function openDb() {
     if (db || (dbTried && !sqliteOk)) return db;
     dbTried = true;
+    let instance = null;
     try {
       const { DatabaseSync } = require("node:sqlite");
-      db = new DatabaseSync(dbPath); // sqlite 默认 journal 模式足够（主进程单写者）
-      db.exec(`
+      instance = new DatabaseSync(dbPath); // sqlite 默认 journal 模式足够（主进程单写者）
+      instance.exec(`
         CREATE TABLE IF NOT EXISTS kb_meta (key TEXT PRIMARY KEY, value TEXT);
         CREATE TABLE IF NOT EXISTS kb_documents (
           path TEXT PRIMARY KEY, mtime_ms INTEGER, size INTEGER, sha TEXT, chunk_count INTEGER
@@ -139,9 +139,13 @@ function createKnowledgeBase({ dbPath, defaultDir, settingsGet, onLog } = {}) {
         CREATE INDEX IF NOT EXISTS idx_kb_chunks_doc ON kb_chunks(doc);
         CREATE VIRTUAL TABLE IF NOT EXISTS kb_fts USING fts5(text, tokenize='trigram');
       `);
+      // v3.53.3 自查修复（发现 C）：建表全套成功后才接管实例——半初始化句柄（连接成功但建表失败，
+      // 如极端平台 FTS5 缺失）绝不外漏，避免后续 prepare("…kb_fts…") 直接抛 no such table
+      db = instance;
       sqliteOk = true;
     } catch (error) {
       sqliteOk = false;
+      try { instance?.close?.(); } catch { /* 关闭失败不阻断（进程级单写者，无长事务） */ }
       log("knowledge_db_open_failed", { error: String(error?.message || error) });
     }
     return db;
@@ -401,7 +405,7 @@ function createKnowledgeBase({ dbPath, defaultDir, settingsGet, onLog } = {}) {
   return {
     ensureIndexed,
     searchAndFormat,
-    ready: () => (sqliteOk || !!db),
+    ready: () => Boolean(sqliteOk && db), // 半初始化（连接在而表未建）不算 ready——v3.53.3 发现 C
     stats: () => {
       if (!openDb()) return { ready: false };
       try {
