@@ -1154,7 +1154,6 @@ textarea { resize: vertical; min-height: 60px; }
 }
 .think-slider {
   -webkit-appearance: none; appearance: none;
-  display: block;   /* v3.53.1 波修（装机实锤）：input 默认 inline-block 的行盒(~19px)会把 wrap 撑爆——轨道 height 10px < 行盒高时 ::before(top6/bottom8) 随 wrap 拉到 ~19px=「蓝大杠骑小白圆」。block 化后 wrap=6+10+8=24 恢复设计几何 */
   width: 100%; height: 10px; border-radius: 5px; margin: 6px 0 8px;   /* v3.53.1：高 24→10px 细条；刻度点（4px）与文案几何不变 */
   background: none;                /* 轨道背景在 ::before（层序修复） */
   position: relative; z-index: 2;  /* 原生 thumb 提到刻度层上（罩住重叠区 tick） */
@@ -1217,7 +1216,7 @@ textarea { resize: vertical; min-height: 60px; }
 /* v3.25.1 简洁化（用户令）：「当前挡位：X」行删除（挡位名由下方 active 文案+顶行英文标承担），挡位名焦点样式一并移除 */
 .think-divider { height: 1px; background: var(--border-sidebar); margin: 10px 6px; opacity: .6; }
 .think-modes { display: flex; gap: 6px; padding: 0 6px; flex-wrap: wrap; }
-.think-mode-chip { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 6px 10px; border-radius: 8px; border: 0; background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; transition: all .12s; }   /* v3.53.1 收拢+装机回调：无边框底色=轻文字，但 muted 12px 在深底上不可辨（用户实拍「看不见按钮」）→ 提 secondary 可辨不抢；active 文字亮起 */
+.think-mode-chip { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 6px 10px; border-radius: 8px; border: 0; background: transparent; color: var(--text-muted); font-size: 12px; cursor: pointer; transition: all .12s; }   /* v3.53.1 收拢：模式三 chips 去边框底色=轻文字，active 文字亮起 */
 .think-mode-chip:hover { background: var(--bg-input); color: var(--text-primary); }
 .think-mode-chip.active { background: transparent; border: 0; color: #93b4f8; font-weight: 600; }
 .think-mode-chip-icon { font-size: 13px; }

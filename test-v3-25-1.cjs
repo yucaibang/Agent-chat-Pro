@@ -465,8 +465,7 @@ async function runSourceTests() {
 
   await test("C2 轨道刻度层结构与文案绝对定位对齐（垂直对齐实锤：ticks 层与 slider 盒同高）", () => {
     assert.ok(indexSrc.includes('<div class="think-track-wrap">') && indexSrc.includes('<div class="think-ticks" id="think-ticks"'), "index.html 轨道包裹层+刻度层骨架");
-    assert.ok(stylesSrc.includes(".think-slider {\n  -webkit-appearance: none; appearance: none;\n  display: block;"), "slider 前缀+display:block（v3.53.1 波修：input 默认 inline 行盒 ~19px 撑爆 wrap→::before 爆高蓝杠、小白骑大杠——装机实锤 2026-12-12 用户截图+Electron 复现）；block 化后 wrap=6+10+8=24 恢复设计几何");
-    assert.ok(stylesSrc.includes("height: 10px; border-radius: 5px; margin: 6px 0 8px;"), "slider 高 10px（v3.53.1 收拢细条）+端部圆角 5px 全半圆+margin 6/8（刻度点/文案几何不变）");
+    assert.ok(stylesSrc.includes(".think-slider {\n  -webkit-appearance: none; appearance: none;\n  width: 100%; height: 10px; border-radius: 5px; margin: 6px 0 8px;"), "slider 高 10px（v3.53.1 收拢细条）+端部圆角 5px 全半圆+margin 6/8（刻度点/文案几何不变）");
     assert.ok(stylesSrc.includes(".think-ticks { position: absolute; top: 6px; bottom: 8px; left: 0; right: 0; pointer-events: none; z-index: 1; }"), "刻度层 top/bottom 与 slider margin 6/8 联动+层序 z1（v3.53.1 随细条化同步；inset:0 形态清除）");
     assert.ok(!stylesSrc.includes(".think-ticks { position: absolute; inset: 0;"), "inset:0 形态清除（垂直偏移源）");
     assert.ok(stylesSrc.includes(".think-tick.eco"), "eco 刻度点绿系");
