@@ -1,0 +1,158 @@
+{
+  "acp": {
+    "label": "acp",
+    "interventions": [],
+    "wallMs": 11590,
+    "classify": "11/11",
+    "originals": "11/11",
+    "manifestOk": true,
+    "misplaced": [],
+    "verifyDetails": [
+      {
+        "name": "工作月报-十二月.txt",
+        "copy": "√",
+        "orig": "√"
+      },
+      {
+        "name": "产品使用说明.txt",
+        "copy": "√",
+        "orig": "√"
+      },
+      {
+        "name": "会议纪要.md",
+        "copy": "√",
+        "orig": "√"
+      },
+      {
+        "name": "项目计划书.txt",
+        "copy": "√",
+        "orig": "√"
+      },
+      {
+        "name": "备份脚本.sh",
+        "copy": "√",
+        "orig": "√"
+      },
+      {
+        "name": "清理日志.py",
+        "copy": "√",
+        "orig": "√"
+      },
+      {
+        "name": "部署检查.sh",
+        "copy": "√",
+        "orig": "√"
+      },
+      {
+        "name": "发票-1215.txt",
+        "copy": "√",
+        "orig": "√"
+      },
+      {
+        "name": "快递面单-1218.txt",
+        "copy": "√",
+        "orig": "√"
+      },
+      {
+        "name": "临时草稿.txt",
+        "copy": "√",
+        "orig": "√"
+      },
+      {
+        "name": "阅读清单.txt",
+        "copy": "√",
+        "orig": "√"
+      }
+    ],
+    "runSummary": {
+      "wallMs": 11590,
+      "rounds": 6,
+      "tools": 25,
+      "usage": {
+        "prompt": 25215,
+        "completion": 2390,
+        "total": 27605,
+        "requests": 6
+      },
+      "interventions": 0
+    }
+  },
+  "codex": {
+    "label": "codex",
+    "interventions": [],
+    "wallMs": 34938,
+    "classify": "11/11",
+    "originals": "11/11",
+    "manifestOk": true,
+    "misplaced": [],
+    "verifyDetails": [
+      {
+        "name": "工作月报-十二月.txt",
+        "copy": "√",
+        "orig": "√"
+      },
+      {
+        "name": "产品使用说明.txt",
+        "copy": "√",
+        "orig": "√"
+      },
+      {
+        "name": "会议纪要.md",
+        "copy": "√",
+        "orig": "√"
+      },
+      {
+        "name": "项目计划书.txt",
+        "copy": "√",
+        "orig": "√"
+      },
+      {
+        "name": "备份脚本.sh",
+        "copy": "√",
+        "orig": "√"
+      },
+      {
+        "name": "清理日志.py",
+        "copy": "√",
+        "orig": "√"
+      },
+      {
+        "name": "部署检查.sh",
+        "copy": "√",
+        "orig": "√"
+      },
+      {
+        "name": "发票-1215.txt",
+        "copy": "√",
+        "orig": "√"
+      },
+      {
+        "name": "快递面单-1218.txt",
+        "copy": "√",
+        "orig": "√"
+      },
+      {
+        "name": "临时草稿.txt",
+        "copy": "√",
+        "orig": "√"
+      },
+      {
+        "name": "阅读清单.txt",
+        "copy": "√",
+        "orig": "√"
+      }
+    ],
+    "runSummary": {
+      "wallMs": 34938,
+      "rounds": 5,
+      "tools": 5,
+      "usage": {
+        "prompt": 60082,
+        "completion": 3074,
+        "total": 63156,
+        "requests": 1
+      },
+      "interventions": 0
+    }
+  }
+}
