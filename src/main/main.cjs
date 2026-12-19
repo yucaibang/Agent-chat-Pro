@@ -1,6 +1,6 @@
 "use strict";
 
-const { app, BrowserWindow, Notification, dialog, ipcMain, Menu, nativeTheme, shell } = require("electron");
+const { app, BrowserWindow, Notification, desktopCapturer, dialog, ipcMain, Menu, nativeTheme, screen, shell } = require("electron");
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
@@ -564,6 +564,22 @@ app.whenReady().then(async () => {
         detail: `动作：${detail?.summary || detail?.action || "未知"}\n\n允许后 10 分钟内免重复确认；随时可在设置中关闭「允许桌面控制」。`
       });
       return choice.response === 0;
+    });
+    // v3.53.4 修复（真机雷 E，p330tiny 装机复验现场实锤）：robotjs captureScreen 的 external buffer
+    // 在 Electron 20+ V8 沙箱必炸（napi_no_external_buffers_allowed，electron#35801 / robotjs#735 未修，
+    // 错误「External buffers are not allowed」）。截屏主路=Electron 原生 desktopCapturer：主屏物理像素
+    // 1:1 thumbnail→toPNG 写盘（零原生模块零沙箱冲突）；键鼠四动作仍走 robotjs；99 无显示环境不触发。
+    desktopAgent.setScreenshotHook(async (absPath) => {
+      const display = screen.getPrimaryDisplay();
+      const scale = Number(display.scaleFactor || 1);
+      const pixelWidth = Math.max(1, Math.round((display.bounds?.width || 0) * scale));
+      const pixelHeight = Math.max(1, Math.round((display.bounds?.height || 0) * scale));
+      const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: pixelWidth, height: pixelHeight } });
+      const target = sources.find((s) => String(s.display_id || "") === String(display.id || "")) || sources[0];
+      if (!target || !target.thumbnail) throw new Error("desktopCapturer 未找到可截取的屏幕源。");
+      const size = target.thumbnail.getSize();
+      fs.writeFileSync(absPath, target.thumbnail.toPNG());
+      return { width: size.width, height: size.height };
     });
     writeLog("desktop_agent_started", {});
   } catch (error) {

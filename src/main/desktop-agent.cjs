@@ -13,6 +13,14 @@
  *
  * 纯逻辑（参数校验/动作白名单/授权 TTL 判定）不触 electron 实例——无 electron 环境可单测
  * （同 browser-agent 先例：文件顶层 require("electron") 在 node 运行时会退化为路径字符串，不炸）。
+ *
+ * v3.53.4 修复（真机雷 E，p330tiny 装机复验现场实锤）：robotjs captureScreen 用
+ * napi_create_external_arraybuffer 转发系统截屏内存，Electron 20+ V8 沙箱拒绝 external buffer
+ * （napi_no_external_buffers_allowed，electron#35801）→ 主屏截图必炸「External buffers are not
+ * allowed」（robotjs#735 未修，JS 层绕不开）。修复=截屏主路改注入式 screenshotHook（main.cjs
+ * 侧走 Electron 原生 desktopCapturer→thumbnail.toPNG 写盘，零原生模块零沙箱冲突）；键鼠四动作
+ * 仍走 robotjs（不走 buffer，不受影响）；无 hook 时 robotjs 截屏兜底（99 无显示环境/旧链）。
+ *
  * ⚠ 真机复验点：Windows 下 type_string 对非 ASCII（中文）输入受键盘布局限制，中文建议拆 type_key 或后续接剪贴板路线。
  */
 
@@ -82,6 +90,7 @@ function createDesktopAgent({ onLog } = {}) {
   let robot = null;                 // robotjs 惰性加载（首动作时才 require）
   let consentedUntil = 0;           // 写类动作授权 TTL（dialog 同意后 +10min）
   let consentHook = null;           // main 注入的授权弹窗：async (detail) => boolean
+  let screenshotHook = null;        // v3.53.4：main 注入的原生截屏（Electron desktopCapturer）：async (absPath) => {width,height}
   let enabled = false;              // settings.desktopControlEnabled（main 每次调用前同步——run 时实时取）
 
   function ensureRobot() {
@@ -113,24 +122,33 @@ function createDesktopAgent({ onLog } = {}) {
       if (!granted) throw new Error("用户拒绝了本次桌面控制授权。");
       consentedUntil = Date.now() + CONSENT_TTL_MS;
     }
-    const r = ensureRobot();
     if (action === "screenshot") {
+      // v3.53.4 重排：screenshotHook（Electron desktopCapturer 注入）优先——robotjs captureScreen 的
+      // external buffer 在 Electron 20+ V8 沙箱必炸（真机雷 E，p330tiny 实机复现）；无 hook 时 robotjs 兜底。
+      // v3.53.3 自查修复（发现 D）沿用：path 不带 png/jpg 扩展名时自动补 .png（产物进 image_process 消费链）。
+      const sanitized = validated.path ? `desktop-${validated.path.replace(/[\\/:*?"<>|]/g, "-")}` : "";
+      const name = sanitized
+        ? (/\.(png|jpe?g)$/i.test(sanitized) ? sanitized : `${sanitized}.png`)
+        : `desktop-${Date.now()}.png`;
+      const absPath = resolveInsideWorkdir(workdir, name);
+      if (screenshotHook) {
+        const shot = await screenshotHook(absPath);
+        const width = Number(shot?.width || 0);
+        const height = Number(shot?.height || 0);
+        log("desktop_screenshot", { size: `${width}x${height}`, path: name, engine: "desktopCapturer" });
+        return `已截图主屏（${width}x${height}），保存至工作目录：${name}。该图片可随后用 image_process 或（read_file 之外的图像链）处理。`;
+      }
+      const r = ensureRobot();
       if (typeof r.hasPNGSupport === "function" && !r.hasPNGSupport()) {
         throw new Error("当前环境不支持 PNG 截图输出。");
       }
       const size = r.getScreenSize();
-      // v3.53.3 自查修复（发现 D）：path 参数不带 png/jpg 扩展名时自动补 .png（无扩展名/其他
-      // 扩展名都落 .png——robotjs saveImage 只出 png/jpg；产物进 image_process 等按扩展名消费链）
-      const sanitized = validated.path ? `desktop-${validated.path.replace(/[\\/:*?"<>|]/g, "-")}` : "";
-      const name = sanitized
-        ? (/\.(png|jpe?g)$/i.test(sanitized) ? sanitized : `${sanitized}.png`) // robotjs saveImage 仅支持 png/jpg——其余补 .png
-        : `desktop-${Date.now()}.png`;
-      const absPath = resolveInsideWorkdir(workdir, name);
       const bitmap = r.captureScreen();
       r.saveImage(bitmap, absPath);
-      log("desktop_screenshot", { size: `${size.width}x${size.height}`, path: name });
+      log("desktop_screenshot", { size: `${size.width}x${size.height}`, path: name, engine: "robotjs" });
       return `已截图主屏（${size.width}x${size.height}），保存至工作目录：${name}。该图片可随后用 image_process 或（read_file 之外的图像链）处理。`;
     }
+    const r = ensureRobot();
     if (action === "click") {
       r.setMouseDelay(60);
       r.moveMouse(validated.x, validated.y);
@@ -161,6 +179,7 @@ function createDesktopAgent({ onLog } = {}) {
     run,
     hasConsent: () => Date.now() < consentedUntil,
     setConsentHook: (hook) => { consentHook = hook; },
+    setScreenshotHook: (hook) => { screenshotHook = hook; },
     setEnabled: (value) => { enabled = Boolean(value); if (!value) consentedUntil = 0; }
   };
 }

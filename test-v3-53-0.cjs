@@ -210,6 +210,23 @@ const test = async (label, fn) => {
     agent.setEnabled(false);
     await assert.rejects(() => agent.run({ action: "type_string", text: "x" }), /未开启/, "setEnabled(false) 二次拒");
   });
+  // v3.53.4 修复（真机雷 E）闸：screenshotHook 注入后截图走 desktopCapturer 路（robotjs external buffer
+  // 在 Electron 20+ V8 沙箱必炸——「External buffers are not allowed」p330tiny 实机复现；hook 优先+语义沿用）
+  await test("screenshotHook 优先：注入后截图走原生路，文案含尺寸+path 补 .png 语义沿用", async () => {
+    const tmpdir = fs.mkdtempSync(path.join(os.tmpdir(), "acp-shot-"));
+    const agent = desktopModule.createDesktopAgent({ onLog: () => {} });
+    assert.strictEqual(typeof agent.setScreenshotHook, "function", "setScreenshotHook 已暴露（hook 注入位）");
+    agent.setConsentHook(async () => true);
+    agent.setEnabled(true);
+    agent.setScreenshotHook(async (absPath) => {
+      fs.writeFileSync(absPath, Buffer.from("png-bytes"));
+      return { width: 1920, height: 1080 };
+    });
+    const text = await agent.run({ action: "screenshot", path: "t1" }, tmpdir); // 无扩展名→自动 .png（v3.53.3 发现 D 语义）
+    assert.ok(text.includes("1920x1080"), `返回文案含 hook 实测尺寸（got: ${text.slice(0, 40)}）`);
+    assert.ok(fs.existsSync(path.join(tmpdir, "desktop-t1.png")), "path 无扩展名自动补 .png");
+    fs.rmSync(tmpdir, { recursive: true, force: true });
+  });
 
   console.log("── ①桥面工具注入 ──");
   await test("bridge-tools：12 件注册名单/acp_tool_call emit/settle 回写/abandon 清挂起", async () => {
