@@ -243,15 +243,35 @@ check("styles.css：菜单/审批卡/警告弹窗样式", () => {
     assert.ok(stylesSrc.includes(anchor), anchor);
   }
 });
+check("v3.54.1 权限按钮落位+去双胞胎（悬浮缺陷修复轮：真机截图吐槽实锤）", () => {
+  // 格位根治：[hidden] 全局兜底使 attachment-list 隐藏时 r1 无占位者→v3.54.0 漏显式声明的新件被
+  // auto-placement 塞进 r1c1=悬浮在输入框上方；显式落格=上传键右边（用户令），听说/技能/工作模式顺移右
+  for (const anchor of [
+    ".composer #permission-selector { grid-row: 3; grid-column: 2; }",
+    ".composer #voice { grid-row: 3; grid-column: 3; }",
+    ".composer #skill-selector { grid-row: 3; grid-column: 4; }",
+    ".composer #composer-mode-selector { grid-row: 3; grid-column: 5; }",
+    "width: 34px; border-radius: 50%" // 上传键胶囊→正圆（用户令）
+  ]) assert.ok(stylesSrc.includes(anchor), anchor);
+  assert.ok(indexSrc.includes(">🛡 权限</button>"), "权限按钮固定文案「🛡 权限」静态在册");
+  assert.ok(!rendererSrc.includes("permTriggerEl.textContent = mode.icon"), "双胞胎根除：权限按钮不再被覆写为模式图标");
+  assert.ok(!rendererSrc.includes("permTriggerEl.dataset.label = mode.name"), "双胞胎根除：权限按钮不再被覆写为模式名胶囊");
+  assert.ok(rendererSrc.includes('${mode.skipPermissions ? "automatic" : "safe"}'), "档位配色 automatic/safe 保留作状态暗示");
+});
+check("v3.54.1 思考程度顶行格式（用户令 GLM 5.3-low 形态）", () => {
+  assert.ok(rendererSrc.includes("formatThinkModelName"), "模型名转写函数在册");
+  assert.ok(rendererSrc.includes("数字段之后的尾巴"), "截断语义注释在册（尾巴不显示=用户拍板选2）");
+  assert.ok(!rendererSrc.includes('`${connLabel}•${tail'), "旧 cloud• 前缀拼接已移除");
+});
 check("用户拍板三条记忆文案在选项集", () => {
   const approvalSrc = fs.readFileSync(path.join(ROOT, "src/main/tool-approval.cjs"), "utf8");
   assert.ok(approvalSrc.includes("是的，并且以后不再提示该命令的审批。"));
   assert.ok(approvalSrc.includes("是的，以后不再提示此类删除命令的审批。"));
   assert.ok(approvalSrc.includes("是的，后续不再提醒这类命令。"));
 });
-check("版本锚 ≥3.54.0 + badge 同步", () => {
-  assert.ok(semverGe(pkg.version, "3.54.0"));
-  assert.ok(readme.includes("version-3.54.0-blue") || semverGe(pkg.version, "3.55.0"));
+check("版本锚 ≥3.54.1（权限按钮修复+顶行格式轮）+ badge 同步", () => {
+  assert.ok(semverGe(pkg.version, "3.54.1"));
+  assert.ok(readme.includes("version-3.54.1-blue") || semverGe(pkg.version, "3.55.0"));
 });
 
 console.log("【七】executeToolCall 闸集成（async check 集中执行）");
@@ -279,6 +299,6 @@ console.log("【七】executeToolCall 闸集成（async check 集中执行）");
     assert.ok(String(bypass).includes("no-gate"));
   });
 
-  console.log(failed ? `\n❌ tool-approval 守门失败 ${failed} 项` : "\n✅ v3.54.0 工具审批执行层守门全绿");
+  console.log(failed ? `\n❌ tool-approval 守门失败 ${failed} 项` : "\n✅ v3.54.1 工具审批执行层守门全绿");
   process.exit(failed ? 1 : 0);
 })();

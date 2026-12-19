@@ -5376,12 +5376,37 @@ let thinkModelCache = null; // { model: string, at: number }
 // v3.49.0（用户令「解决大小写问题」）：顶行英标统一小写（high-risk approval / on-demand approval / max）。
 const WORK_MODE_EN = { automatic: "auto", regular: "high-risk approval", eco: "on-demand approval" };
 const THINK_LEVEL_EN = { eco: "eco", off: "", low: "low", medium: "middle", high: "high", xhigh: "xhigh", ultra: "ultra", max: "max", on: "" };
+// v3.54.1（用户令 2026-12-19 思考程度顶行格式「模型名-思考程度，例 GLM 5.3-low」）：
+// 模型 id → 显示名转换 formatThinkModelName——
+// ①按 -/_/空格/冒号 分段（小数点版本号留在段内不拆）②只保留到最后一个「含数字」的段为止，
+// 数字段之后的尾巴（flash:cloud 等）不显示（用户拍板选2）③段内转写=数字之前的字母大写、数字原样、
+// 数字之后的字母保持原样（qwen2.5-72b 的 b）；纯字母段全大写 ④段间连接=空格（glm-5.3 → GLM 5.3）。
+// 无任何数字段的纯名（deepseek-chat）→ 全保留全大写；已转写形态输入幂等收敛（群聊 tag 复用同函数）。
+const formatThinkModelName = (raw) => {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  const segments = s.split(/[-_\s:]+/).filter(Boolean);
+  const lastNumberIdx = segments.reduce((acc, seg, i) => (/\d/.test(seg) ? i : acc), -1);
+  const kept = lastNumberIdx >= 0 ? segments.slice(0, lastNumberIdx + 1) : segments;
+  const renderSeg = (seg) => {
+    const idx = seg.search(/\d/);
+    if (idx < 0) return seg.toUpperCase(); // 纯字母段 → 全大写
+    const numMatch = seg.slice(idx).match(/^[\d.]+/);
+    const head = seg.slice(0, idx).toUpperCase(); // 数字之前的字母 → 大写
+    const tail = seg.slice(idx + numMatch[0].length); // 数字之后的字母 → 保持原样
+    return head + numMatch[0] + tail;
+  };
+  return kept.map(renderSeg).join(" ");
+};
+// v3.54.1 顶行=「模型名-思考挡英文标」（用户例 GLM 5.3-low）：连接模式前缀（cloud•）与工作模式
+// 英文标（auto 等）按用户拍板「完全按例」从顶行文案移出——conn/modeId 入参保留（调用点闭包与
+// 守门锚形态不破）；WORK_MODE_EN 常量保留（25-1 守门映射断言+群 tag 引用不删）；默认挡（off/on）
+// 不加字（沿用 v3.25.1 语义）、eco/low/middle/high/xhigh/ultra/max 以 - 连接；空模型域=「未设置模型」。
 const composeThinkTop = (conn, model, modeId, levelId) => {
-  const connLabel = conn === "cloud" ? "cloud" : conn === "local" ? "local" : "ssh";
-  const modeEn = WORK_MODE_EN[modeId] || ""; // 自定义模式无英标：省略，模型名原样
   const levelEn = THINK_LEVEL_EN[levelId] ?? "";
-  const tail = [String(model || "").trim(), modeEn, levelEn].filter(Boolean).join(" ");
-  return `${connLabel}•${tail || "未设置模型"}`;
+  const name = formatThinkModelName(model);
+  if (!name) return "未设置模型";
+  return levelEn ? `${name}-${levelEn}` : name;
 };
 let thinkModelStamp = 0;
 const THINK_MODEL_TTL = 5 * 60 * 1000;
@@ -5617,7 +5642,7 @@ async function refreshComposerModePopup() {
     const model = node.cloud?.model || "";
     const modelTag = document.createElement("div");
     modelTag.className = "think-member-model";
-    modelTag.textContent = model || "（未设置模型）";
+    modelTag.textContent = formatThinkModelName(model) || "（未设置模型）"; // v3.54.1：群成员模型名同规则转写（GLM 5.3 形态）
     section.append(modelTag);
     let profile = null;
     try { profile = (await window.agentChatPro.getThinkingProfile({ provider: node.cloud?.provider, model })).profile; } catch {}
@@ -6637,11 +6662,11 @@ function updateModeDisplay(mode) {
     elements.composerModeTrigger.title = `${mode.name}：${mode.description}`;
     elements.composerModeTrigger.className = `composer-mode-trigger ${mode.skipPermissions ? "automatic" : "safe"}`;
   }
-  // v3.54.0：权限菜单 trigger 同步（图标+模式名胶囊，与 composerModeTrigger 同权渲染、独占 face）
+  // v3.54.1（用户令）：权限 trigger 文案固定「🛡 权限」（index.html 静态）不再随模式覆写图标与
+  // 模式名——v3.54.0 的 textContent=mode.icon/dataset.label=mode.name 使其与 composerModeTrigger
+  // 「⚡ 完全权限」撞成同款双胞胎（真机截图吐槽实锤）；档位配色 automatic/safe 保留作状态暗示。
   const permTriggerEl = document.querySelector("#composer-permission-trigger");
   if (permTriggerEl) {
-    permTriggerEl.textContent = mode.icon;
-    permTriggerEl.dataset.label = mode.name;
     permTriggerEl.title = `${mode.name}：${mode.description}`;
     permTriggerEl.className = `composer-permission-trigger ${mode.skipPermissions ? "automatic" : "safe"}`;
   }

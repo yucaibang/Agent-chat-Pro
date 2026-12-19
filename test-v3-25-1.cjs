@@ -264,7 +264,7 @@ async function runGeomTests() {
 async function runVmSmokeTests() {
   console.log("── B 组：vm 假 DOM 全链刷新冒烟 ──");
 
-  const source = rendererSrc + "\n;globalThis.__acpSmoke = { thinkMarkLefts, THINK_THUMB_RADIUS, THINK_TRACK_INSET, WORK_MODE_EN, THINK_LEVEL_EN, composeThinkTop };";
+  const source = rendererSrc + "\n;globalThis.__acpSmoke = { thinkMarkLefts, THINK_THUMB_RADIUS, THINK_TRACK_INSET, WORK_MODE_EN, THINK_LEVEL_EN, composeThinkTop, formatThinkModelName };";
   await test("B0 renderer.js vm 假 DOM 全量求值零异常（v3.25.1 新代码含在内）", () => {
     let error = null;
     try { vm.createContext(sandbox); vm.runInContext(source, sandbox, { filename: "renderer.js" }); }
@@ -401,37 +401,58 @@ async function runVmSmokeTests() {
     }
   });
 
-  await test("B7 顶行体系（用户令三段调整③）：模型名随工作模式+思考挡加英文标——全场景映射表", () => {
+  await test("B7 顶行格式（v3.54.1 用户令「GLM 5.3-low」形态）：顶行=「模型名转写-思考挡英文标」——连接模式前缀与工作模式英文标移出文案", () => {
     const top = sandbox.__acpSmoke.composeThinkTop;
     const CASES = [
-      // 完全权限（automatic→auto）：思考挡 eco/默认/轻度/中等/最高/ultra(云端)/Max(云端)
-      ["ssh", "GLM 5.3 flash", "automatic", "eco", "ssh•GLM 5.3 flash auto eco"],
-      ["ssh", "GLM 5.3 flash", "automatic", "off", "ssh•GLM 5.3 flash auto"], // 默认不加思考英文
-      ["ssh", "GLM 5.3 flash", "automatic", "low", "ssh•GLM 5.3 flash auto low"],
-      ["ssh", "GLM 5.3 flash", "automatic", "medium", "ssh•GLM 5.3 flash auto middle"],
-      ["ssh", "GLM 5.3 flash", "automatic", "high", "ssh•GLM 5.3 flash auto high"],
-      ["cloud", "GLM 5.3 flash", "automatic", "ultra", "cloud•GLM 5.3 flash auto ultra"], // 云端特有挡
-      ["cloud", "GLM 5.3 flash", "automatic", "max", "cloud•GLM 5.3 flash auto max"], // 云端特有挡（v3.49.0 任务#3：英文挡标统一小写）
-      // 高危审批（regular→high-risk approval；v3.49.0 任务#3：英文标统一小写）
-      ["ssh", "GLM 5.3 flash", "regular", "eco", "ssh•GLM 5.3 flash high-risk approval eco"],
-      ["ssh", "GLM 5.3 flash", "regular", "off", "ssh•GLM 5.3 flash high-risk approval"],
-      ["ssh", "GLM 5.3 flash", "regular", "medium", "ssh•GLM 5.3 flash high-risk approval middle"],
-      // 按需审批（eco→on-demand approval；v3.49.0 小写统一）
-      ["ssh", "GLM 5.3 flash", "eco", "eco", "ssh•GLM 5.3 flash on-demand approval eco"],
-      // 本机连接 + 自定义模式（无英标省略）+ 空模型域
-      ["local", "GLM 5.6", "regular", "high", "local•GLM 5.6 high-risk approval high"],
-      ["ssh", "", "regular", "medium", "ssh•high-risk approval middle"], // 模型待取：模型域自动省略
-      ["cloud", "", "custom-mode", "off", "cloud•未设置模型"] // 自定义模式无英标+未设置模型占位
+      // 主体形态（用户例）：glm-5.3-flash:cloud → GLM 5.3（尾巴不显示）+ 挡位 - 连接
+      ["ssh", "glm-5.3-flash:cloud", "automatic", "low", "GLM 5.3-low"],
+      ["ssh", "glm-5.3-flash:cloud", "automatic", "off", "GLM 5.3"], // 默认挡不加字（无 - 尾）
+      ["cloud", "glm-5.3-flash:cloud", "automatic", "eco", "GLM 5.3-eco"],
+      ["cloud", "glm-5.3-flash:cloud", "automatic", "medium", "GLM 5.3-middle"],
+      ["cloud", "glm-5.3-flash:cloud", "automatic", "high", "GLM 5.3-high"],
+      ["cloud", "glm-5.3-flash:cloud", "automatic", "ultra", "GLM 5.3-ultra"],
+      ["cloud", "glm-5.3-flash:cloud", "automatic", "max", "GLM 5.3-max"],
+      // 工作模式/连接方式不进顶行文案（v3.54.1 拍板：只省模型名-挡位；参数仍在=守门锚稳定性）
+      ["ssh", "glm-5.3-flash:cloud", "regular", "high", "GLM 5.3-high"],
+      ["ssh", "glm-5.3-flash:cloud", "eco", "low", "GLM 5.3-low"],
+      ["local", "glm-5.3-flash:cloud", "custom-mode", "medium", "GLM 5.3-middle"],
+      // 转写家族：qwen 参数量级原样小写 b / deepseek 纯名大写 / kimi K2
+      ["ssh", "qwen2.5-72b-instruct", "regular", "low", "QWEN2.5 72b-low"],
+      ["local", "deepseek-chat", "custom-mode", "high", "DEEPSEEK CHAT-high"],
+      ["ssh", "kimi-k2", "eco", "medium", "KIMI K2-middle"],
+      ["local", "glm-4.5v", "automatic", "high", "GLM 4.5v-high"],
+      // 已转写形态幂等 + 空模型域占位
+      ["ssh", "GLM 5.3", "automatic", "off", "GLM 5.3"],
+      ["ssh", "", "regular", "medium", "未设置模型"],
+      ["cloud", "", "custom-mode", "off", "未设置模型"]
     ];
     for (const [conn, model, modeId, levelId, expect] of CASES) {
       assert.strictEqual(top(conn, model, modeId, levelId), expect, `composeThinkTop(${conn},${model || '∅'},${modeId},${levelId})`);
     }
-    assert.strictEqual(sandbox.__acpSmoke.WORK_MODE_EN.automatic, "auto", "完全权限→auto");
-    assert.strictEqual(sandbox.__acpSmoke.WORK_MODE_EN.regular, "high-risk approval", "高危审批→high-risk approval（v3.49.0 小写统一）");
-    assert.strictEqual(sandbox.__acpSmoke.WORK_MODE_EN.eco, "on-demand approval", "按需审批→on-demand approval（v3.49.0 小写统一）");
+    // WORK_MODE_EN 常量保留（群 tag/潜引用），顶行文案不再消费
+    assert.strictEqual(sandbox.__acpSmoke.WORK_MODE_EN.automatic, "auto", "完全权限→auto（常量保留）");
+    assert.strictEqual(sandbox.__acpSmoke.WORK_MODE_EN.regular, "high-risk approval", "高危审批→high-risk approval（常量保留）");
+    assert.strictEqual(sandbox.__acpSmoke.WORK_MODE_EN.eco, "on-demand approval", "按需审批→on-demand approval（常量保留）");
     assert.strictEqual(sandbox.__acpSmoke.THINK_LEVEL_EN.off, "", "默认挡不加英文");
     assert.strictEqual(sandbox.__acpSmoke.THINK_LEVEL_EN.xhigh, "xhigh", "GLM5「超高」用户表未列→补字面 xhigh（汇报说明项）");
     assert.strictEqual(sandbox.__acpSmoke.THINK_LEVEL_EN.on, "", "kimi/qwen「开」=默认态不加英文");
+  });
+
+  await test("B8 模型名转写函数（v3.54.1 formatThinkModelName）：数字段止截+数字后字母原样+纯名大写全场景", () => {
+    const fmt = sandbox.__acpSmoke.formatThinkModelName;
+    const CASES = [
+      ["glm-5.3-flash:cloud", "GLM 5.3"], // 用户拍板例：数字段后尾巴(flash:cloud)不显示
+      ["glm-5.3", "GLM 5.3"], // hyphen→空格+字母大写
+      ["qwen2.5-72b-instruct", "QWEN2.5 72b"], // 数字后字母 b 保持原样小写；尾巴丢弃
+      ["deepseek-chat", "DEEPSEEK CHAT"], // 无数字段→全保留全大写
+      ["kimi-k2", "KIMI K2"], // 末段含数字→全保留；k2 的 k=数字前字母→大写
+      ["glm-4.5v", "GLM 4.5v"], // 版本号数字后尾字母 v 原样
+      ["GLM 5.3", "GLM 5.3"], // 已转写形态幂等收敛
+      ["", ""]
+    ];
+    for (const [input, expect] of CASES) {
+      assert.strictEqual(fmt(input), expect, `formatThinkModelName(${input || '∅'})`);
+    }
   });
 }
 

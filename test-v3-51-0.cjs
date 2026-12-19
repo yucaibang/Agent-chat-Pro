@@ -121,13 +121,14 @@ check("row2：输入框升全宽跨 col1-6（v3.51.3 用户令发送钮进胶囊
   if (!/\.composer #send \{ grid-row: 3; grid-column: 6; \}/.test(styles)) throw new Error("send 应落 row3 col6（胶囊行最右端，左右侧不变）");
 });
 
-check("row3：胶囊行五件全显式定位且 ＋ 行首（col1）、发送独占最右（col6）", () => {
+check("row3：胶囊行六件全显式定位且 ＋ 行首（col1）、权限按钮第二位（col2，v3.54.1 用户令权限移到上传键右边）、发送独占最右（col6）", () => {
   const expect = [
     [".composer #attach", "grid-row: 3; grid-column: 1;", "＋ 应行首（col1）"],
-    [".composer #voice", "grid-row: 3; grid-column: 2;", "🎤 第二位"],
-    [".composer #skill-selector", "grid-row: 3; grid-column: 3;", "🧩 第三位"],
-    [".composer #composer-mode-selector", "grid-row: 3; grid-column: 4;", "🛡 第四位"],
-    [".composer #send", "grid-row: 3; grid-column: 6;", "○发送 最右端（col5 弹性空隙隔开）"]
+    [".composer #permission-selector", "grid-row: 3; grid-column: 2;", "🛡权限 第二位（v3.54.1 上传键右边）"],
+    [".composer #voice", "grid-row: 3; grid-column: 3;", "🎤 第三位（v3.54.1 顺移）"],
+    [".composer #skill-selector", "grid-row: 3; grid-column: 4;", "🧩 第四位（v3.54.1 顺移）"],
+    [".composer #composer-mode-selector", "grid-row: 3; grid-column: 5;", "🛡工作模式 第五位（v3.54.1 顺移）"],
+    [".composer #send", "grid-row: 3; grid-column: 6;", "○发送 最右端（col6）"]
   ];
   for (const [selector, declaration, why] of expect) {
     const line = styles.split("\n").find((line) => line.startsWith(selector + " {"));
