@@ -109,26 +109,27 @@ check(".composer 三行模板与 6 列弹性列在册", () => {
   const composerLine = styles.split("\n").find((line) => line.startsWith(".composer {"));
   if (!composerLine) throw new Error(".composer 主声明缺");
   for (const fragment of [
-    "grid-template-columns: auto auto auto auto minmax(0, 1fr) auto",
+    "grid-template-columns: auto auto auto auto auto auto minmax(0, 1fr) auto", // v3.54.2：八列（思考钮 c6，弹性缓冲 c7 后 send c8）
     "grid-template-rows: auto auto auto"
   ]) {
     if (!composerLine.includes(fragment)) throw new Error(`.composer 缺「${fragment}」`);
   }
 });
 
-check("row2：输入框升全宽跨 col1-6（v3.51.3 用户令发送钮进胶囊行）", () => {
-  if (!/\.composer \.prompt-wrap \{ grid-row: 2; grid-column: 1 \/ 7; \}/.test(styles)) throw new Error("prompt-wrap 未升全宽跨 col1-6");
-  if (!/\.composer #send \{ grid-row: 3; grid-column: 6; \}/.test(styles)) throw new Error("send 应落 row3 col6（胶囊行最右端，左右侧不变）");
+check("row2：输入框升全宽跨 col1-8（v3.51.3 发送钮进胶囊行；v3.54.2 八列扩展）", () => {
+  if (!/\.composer \.prompt-wrap \{ grid-row: 2; grid-column: 1 \/ 9; \}/.test(styles)) throw new Error("prompt-wrap 未升全宽跨 col1-8（v3.54.2 八列）");
+  if (!/\.composer #send \{ grid-row: 3; grid-column: 8; \}/.test(styles)) throw new Error("send 应落 row3 col8（v3.54.2 胶囊行最右端，思考钮落其左侧）");
 });
 
-check("row3：胶囊行六件全显式定位且 ＋ 行首（col1）、权限按钮第二位（col2，v3.54.1 用户令权限移到上传键右边）、发送独占最右（col6）", () => {
+check("row3：胶囊行七件全显式定位且 ＋ 行首（col1）、思考钮第六位（c6，v3.54.2 用户令思考程度落发送按钮左侧）、发送独占最右（col8）", () => {
   const expect = [
     [".composer #attach", "grid-row: 3; grid-column: 1;", "＋ 应行首（col1）"],
     [".composer #permission-selector", "grid-row: 3; grid-column: 2;", "🛡权限 第二位（v3.54.1 上传键右边）"],
     [".composer #voice", "grid-row: 3; grid-column: 3;", "🎤 第三位（v3.54.1 顺移）"],
     [".composer #skill-selector", "grid-row: 3; grid-column: 4;", "🧩 第四位（v3.54.1 顺移）"],
     [".composer #composer-mode-selector", "grid-row: 3; grid-column: 5;", "🛡工作模式 第五位（v3.54.1 顺移）"],
-    [".composer #send", "grid-row: 3; grid-column: 6;", "○发送 最右端（col6）"]
+    [".composer #think-level-selector", "grid-row: 3; grid-column: 6;", "🧠思考程度 第六位（v3.54.2 用户令：发送按钮左侧）"],
+    [".composer #send", "grid-row: 3; grid-column: 8;", "○发送 最右端（col8，c7=弹性缓冲隔开思考钮）"]
   ];
   for (const [selector, declaration, why] of expect) {
     const line = styles.split("\n").find((line) => line.startsWith(selector + " {"));
@@ -155,12 +156,14 @@ check("旧单列残留清除：prompt-wrap 不得再带 grid-column: 1", () => {
 
 console.log("── ② 胶囊形态与 🛡 文字 ──");
 
-check("胶囊统一形态：32px 全圆角（voice/🧩/🛡）+ ＋圆钮", () => {
+check("胶囊统一形态：32px 全圆角（voice/🧩/🛡）+ ＋圆钮 + 🧩 禁换行（v3.54.2 爆行根治）", () => {
   if (!/\.composer #voice, \.composer #skill-trigger, \.composer-mode-trigger \{ height: 32px; padding: 0 12px; border-radius: 16px; \}/.test(styles)) {
     throw new Error("三件胶囊 32px/16px 统一声明缺");
   }
   const attachLine = styles.split("\n").find((line) => line.startsWith(".composer #attach {") && line.includes("border-radius"));
   if (!attachLine || !attachLine.includes("border-radius: 17px")) throw new Error("＋ 行首圆钮形态缺");
+  const skillLine = styles.split("\n").find((line) => line.startsWith(".composer #skill-trigger {"));
+  if (!skillLine || !skillLine.includes("white-space: nowrap")) throw new Error("🧩 缺 white-space: nowrap（v3.54.2 文字竖排爆行根治）；");
 });
 
 check("🛡 文字走 ::after attr(data-label)（textContent 覆写面外渲染）", () => {

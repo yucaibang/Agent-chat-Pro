@@ -258,10 +258,17 @@ check("v3.54.1 权限按钮落位+去双胞胎（悬浮缺陷修复轮：真机�
   assert.ok(!rendererSrc.includes("permTriggerEl.dataset.label = mode.name"), "双胞胎根除：权限按钮不再被覆写为模式名胶囊");
   assert.ok(rendererSrc.includes('${mode.skipPermissions ? "automatic" : "safe"}'), "档位配色 automatic/safe 保留作状态暗示");
 });
-check("v3.54.1 思考程度顶行格式（用户令 GLM 5.3-low 形态）", () => {
+check("v3.54.2 思考程度常显按钮+强绑清除（返工轮：用户令「是按钮常显，不是弹窗里面」）", () => {
   assert.ok(rendererSrc.includes("formatThinkModelName"), "模型名转写函数在册");
   assert.ok(rendererSrc.includes("数字段之后的尾巴"), "截断语义注释在册（尾巴不显示=用户拍板选2）");
-  assert.ok(!rendererSrc.includes('`${connLabel}•${tail'), "旧 cloud• 前缀拼接已移除");
+  // v3.54.1 把 GLM 5.3-low 写进弹窗顶行=「万物皆可强绑」（用户令 2026-12-19 返工修了）——
+  // v3.54.2 顶行恢复 v3.25.1「连接•模型 英标」形态；该格式**只**保留在常显按钮（composeThinkButton）
+  assert.ok(rendererSrc.includes("const composeThinkTop = (conn, model, modeId, levelId) => {"), "顶行函数在册");
+  assert.ok(rendererSrc.includes("connLabel"), "顶行恢复连接前缀（cloud•/ssh•/local•）");
+  assert.ok(rendererSrc.includes("WORK_MODE_EN[modeId]"), "顶行恢复工作模式英文标");
+  assert.ok(rendererSrc.includes("const composeThinkButton = (conn, model, modeId, levelId) => {"), "思考常显按钮文案函数在册");
+  assert.ok(rendererSrc.includes('id="think-level-trigger"') || rendererSrc.includes("#think-level-trigger"), "思考常显按钮渲染面在册");
+  assert.ok(rendererSrc.includes('modelTag.textContent = model || "（未设置模型）";'), "群成员行回归原串（v3.54.1 转写撤回）");
 });
 check("用户拍板三条记忆文案在选项集", () => {
   const approvalSrc = fs.readFileSync(path.join(ROOT, "src/main/tool-approval.cjs"), "utf8");
@@ -269,9 +276,9 @@ check("用户拍板三条记忆文案在选项集", () => {
   assert.ok(approvalSrc.includes("是的，以后不再提示此类删除命令的审批。"));
   assert.ok(approvalSrc.includes("是的，后续不再提醒这类命令。"));
 });
-check("版本锚 ≥3.54.1（权限按钮修复+顶行格式轮）+ badge 同步", () => {
-  assert.ok(semverGe(pkg.version, "3.54.1"));
-  assert.ok(readme.includes("version-3.54.1-blue") || semverGe(pkg.version, "3.55.0"));
+check("版本锚 ≥3.54.2（思考常显按钮返工+技能爆行修复轮）+ badge 同步", () => {
+  assert.ok(semverGe(pkg.version, "3.54.2"));
+  assert.ok(readme.includes("version-3.54.2-blue") || semverGe(pkg.version, "3.55.0"));
 });
 
 console.log("【七】executeToolCall 闸集成（async check 集中执行）");
@@ -299,6 +306,6 @@ console.log("【七】executeToolCall 闸集成（async check 集中执行）");
     assert.ok(String(bypass).includes("no-gate"));
   });
 
-  console.log(failed ? `\n❌ tool-approval 守门失败 ${failed} 项` : "\n✅ v3.54.1 工具审批执行层守门全绿");
+  console.log(failed ? `\n❌ tool-approval 守门失败 ${failed} 项` : "\n✅ v3.54.2 工具审批执行层守门全绿");
   process.exit(failed ? 1 : 0);
 })();

@@ -350,8 +350,9 @@ async function runVersionTests() {
     const rank = pkg.version.split(".").reduce((sum, part) => sum * 1000 + Number(part), 0);
     assert.ok(rank >= 3052001, `版本 ${pkg.version} 应 ≥ 3.52.1`);
   });
-  await test("D2. README tests badge = 83 files（v3.54.0 滚更：+test-tool-approval）", () => {
-    assert.ok(readme.includes("tests-83%20files"), "README badge 应为 83 files");
+  await test("D2. README tests badge ≥ 83 files（语义化向后兼容锚：badge 随守门件数滚更——v3.54.2 起 84）", () => {
+    const badge = Number((readme.match(/tests-(\d+)%20files/) || [])[1]);
+    assert.ok(badge >= 83, `README badge ${badge} 应 ≥ 83 files（v3.54.0 起写死会 stale，改向后兼容）`);
   });
 }
 

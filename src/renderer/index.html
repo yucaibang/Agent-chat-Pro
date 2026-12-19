@@ -179,6 +179,26 @@
           <button id="composer-mode-trigger" type="button" class="composer-mode-trigger" title="工作模式">🛡</button>
           <div class="composer-mode-popup" id="composer-mode-popup" hidden>
             <div class="composer-mode-list" id="composer-mode-list" hidden></div>
+            <!-- v3.54.2（用户令返工）：think-panel 整块迁出至 #think-level-selector 弹层——
+                 模式列表与思考滑条分家；渲染链 id 查询与面板所在弹层解耦，零 JS 重排 -->
+          </div>
+        </div>
+        <!-- v3.54.0 权限菜单（用户令 2026-12-19：GPT 式三选项独立按钮——思考面板三 chips 迁出至此）：
+             AI 执行命令应如何核准？要求核准=按需审批(eco) / 代我核准=高危审批(regular) / 完全存取权=完全权限(automatic)。
+             选「完全存取权」且思考挡位最高时触发图2 式警告弹窗（permission-warning-dialog）。 -->
+        <div class="composer-mode-selector" id="permission-selector">
+          <button id="composer-permission-trigger" type="button" class="composer-permission-trigger" title="权限">🛡 权限</button>
+          <div class="permission-popup" id="permission-popup" hidden>
+            <div class="permission-head">AI 执行命令应如何核准？</div>
+            <div class="permission-list" id="permission-list"></div>
+            <div class="permission-foot" id="permission-memory-foot"></div>
+          </div>
+        </div>
+        <!-- v3.54.2 思考程度常显按钮（用户令 2026-12-19：「GLM 5.3-low」文字常显=当前模型-思考挡，
+             位置=发送按钮左侧、去胶囊边=无边框纯文字；弹层=think-panel 由工作模式弹层原样迁入） -->
+        <div class="composer-mode-selector" id="think-level-selector">
+          <button id="think-level-trigger" type="button" class="think-level-trigger" title="思考程度">未设置模型</button>
+          <div class="composer-mode-popup" id="think-level-popup" hidden>
             <div class="think-panel" id="think-panel">
               <!-- v3.49.0 面板重排（用户令）：
                    ①思考程度框（顶行）缩短 + 挡位文案挪到轨道上方（连同顶行一起处于窗口上半部）；
@@ -203,17 +223,6 @@
               <div class="think-egg" id="think-egg" hidden></div>
               <div class="think-meta" id="think-meta"></div>
             </div>
-          </div>
-        </div>
-        <!-- v3.54.0 权限菜单（用户令 2026-12-19：GPT 式三选项独立按钮——思考面板三 chips 迁出至此）：
-             AI 执行命令应如何核准？要求核准=按需审批(eco) / 代我核准=高危审批(regular) / 完全存取权=完全权限(automatic)。
-             选「完全存取权」且思考挡位最高时触发图2 式警告弹窗（permission-warning-dialog）。 -->
-        <div class="composer-mode-selector" id="permission-selector">
-          <button id="composer-permission-trigger" type="button" class="composer-permission-trigger" title="权限">🛡 权限</button>
-          <div class="permission-popup" id="permission-popup" hidden>
-            <div class="permission-head">AI 执行命令应如何核准？</div>
-            <div class="permission-list" id="permission-list"></div>
-            <div class="permission-foot" id="permission-memory-foot"></div>
           </div>
         </div>
         <button id="send" type="submit" class="send-button" title="发送" aria-label="发送消息">

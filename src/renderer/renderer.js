@@ -5308,10 +5308,18 @@ let composerModePopupOpen = false;
 let thinkModelSwitcherOpen = false;
 let renderThinkModelPopoverSeq = 0; // 浮层拉取竞态序号（独立于面板 thinkModelStamp，防相互作废）
 const thinkModelSwitcherCtx = { provider: "", model: "", bound: false };
+// v3.54.2 思考程度弹层开关（#think-level-selector：think-panel 由工作模式弹层迁入本弹层——
+// 模式列表与思考滑条分家；开关/互斥/点外关闭照 skill-popup 同款三态模式）
+let thinkLevelPopupOpen = false;
+const thinkLevelPopupPress = { inside: false };
 
 function closeComposerModePopup() {
   composerModePopupOpen = false;
   if (elements.composerModePopup) elements.composerModePopup.hidden = true;
+  // v3.54.2：思考弹层同收（模式/思考/技能三弹层互斥体系——连接切换、Esc 收口统一走此函数）
+  thinkLevelPopupOpen = false;
+  const thinkPopupCloseEl = document.querySelector("#think-level-popup");
+  if (thinkPopupCloseEl) thinkPopupCloseEl.hidden = true;
   // v3.49.1 自查修复收口：模型快捷浮层三态已拔至模块顶层（thinkModelSwitcherOpen 跨面板持久）——
   // 面板收起时必须同步收起浮层，否则下次重开面板时 buildSlider 见 open=true 会自动重新拉取+弹出
   // （v3.49.0 原版 Open 在 refresh 体内随面板重开重置 false，此处不需要收口；拔顶层后语义补全）。
@@ -5376,12 +5384,15 @@ let thinkModelCache = null; // { model: string, at: number }
 // v3.49.0（用户令「解决大小写问题」）：顶行英标统一小写（high-risk approval / on-demand approval / max）。
 const WORK_MODE_EN = { automatic: "auto", regular: "high-risk approval", eco: "on-demand approval" };
 const THINK_LEVEL_EN = { eco: "eco", off: "", low: "low", medium: "middle", high: "high", xhigh: "xhigh", ultra: "ultra", max: "max", on: "" };
-// v3.54.1（用户令 2026-12-19 思考程度顶行格式「模型名-思考程度，例 GLM 5.3-low」）：
+// v3.54.1（用户令 2026-12-19 思考程度格式「模型名-思考程度，例 GLM 5.3-low」）：
 // 模型 id → 显示名转换 formatThinkModelName——
 // ①按 -/_/空格/冒号 分段（小数点版本号留在段内不拆）②只保留到最后一个「含数字」的段为止，
-// 数字段之后的尾巴（flash:cloud 等）不显示（用户拍板选2）③段内转写=数字之前的字母大写、数字原样、
+// 数字段之后的尾巴（flash:cloud 等）不显示 ③段内转写=数字之前的字母大写、数字原样、
 // 数字之后的字母保持原样（qwen2.5-72b 的 b）；纯字母段全大写 ④段间连接=空格（glm-5.3 → GLM 5.3）。
-// 无任何数字段的纯名（deepseek-chat）→ 全保留全大写；已转写形态输入幂等收敛（群聊 tag 复用同函数）。
+// 无任何数字段的纯名（deepseek-chat）→ 全保留全大写；已转写形态输入幂等收敛。
+// v3.54.2（用户令 2026-12-19 返工「『模型名-思考程度』是按钮常显，而不是弹窗里面」）：
+// v3.54.1 误把该格式写进弹层顶行+群成员行（=「万物皆可强绑 GLM 5.3-low」缺陷）——顶行与群成员行
+// 恢复原形态（v3.25.1 连接•模型 英标体系），该格式**只**保留在思考程度常显按钮上（composeThinkButton）。
 const formatThinkModelName = (raw) => {
   const s = String(raw || "").trim();
   if (!s) return "";
@@ -5398,15 +5409,55 @@ const formatThinkModelName = (raw) => {
   };
   return kept.map(renderSeg).join(" ");
 };
-// v3.54.1 顶行=「模型名-思考挡英文标」（用户例 GLM 5.3-low）：连接模式前缀（cloud•）与工作模式
-// 英文标（auto 等）按用户拍板「完全按例」从顶行文案移出——conn/modeId 入参保留（调用点闭包与
-// 守门锚形态不破）；WORK_MODE_EN 常量保留（25-1 守门映射断言+群 tag 引用不删）；默认挡（off/on）
-// 不加字（沿用 v3.25.1 语义）、eco/low/middle/high/xhigh/ultra/max 以 - 连接；空模型域=「未设置模型」。
 const composeThinkTop = (conn, model, modeId, levelId) => {
+  const connLabel = conn === "cloud" ? "cloud" : conn === "local" ? "local" : "ssh";
+  const modeEn = WORK_MODE_EN[modeId] || ""; // 自定义模式无英标：省略，模型名原样
+  const levelEn = THINK_LEVEL_EN[levelId] ?? "";
+  const tail = [String(model || "").trim(), modeEn, levelEn].filter(Boolean).join(" ");
+  return `${connLabel}•${tail || "未设置模型"}`;
+};
+// v3.54.2 思考程度常显按钮文案（用户例 GLM 5.3-low，位置=发送按钮左侧、去胶囊边）：模型名按
+// formatThinkModelName 转写+思考挡英文标以 - 连接；默认挡（off/on）不加字=纯模型名；空模型域=
+// 「未设置模型」。conn/modeId 入参保留（调用点闭包与守门锚形态统一），不出文案。
+const composeThinkButton = (conn, model, modeId, levelId) => {
   const levelEn = THINK_LEVEL_EN[levelId] ?? "";
   const name = formatThinkModelName(model);
   if (!name) return "未设置模型";
   return levelEn ? `${name}-${levelEn}` : name;
+};
+// v3.54.2 按钮文案轻量同步：不依赖弹层渲染链（弹层未开时，启动/切模式/切连接也要常显真实模型-挡位）。
+// 挡位解算与 buildSlider 同源（cloud=thinkingChoices.cloud[provider/model]；SSH/本机=ssh[工作模式]
+// 或模式默认挡）；群聊态不显示单模型文案=「群聊」。seq 防过期帧覆盖（弹层渲染点写的是最新值）。
+let thinkButtonSeq = 0;
+const requestThinkButtonSync = async () => {
+  const seq = ++thinkButtonSeq;
+  let button = "未设置模型";
+  try {
+    const groupMode = Boolean(groupActiveConversationId) && Array.isArray(groupRosterAgents) && groupRosterAgents.length > 0;
+    if (groupMode) {
+      button = "群聊";
+    } else if (currentConnectionMode === "cloud") {
+      const snapshot = await window.agentChatPro.loadSettings();
+      const provider = snapshot.cloudAiProvider || "zhipu";
+      const model = snapshot.cloudAiModel || "";
+      const choice = String(((snapshot.thinkingChoices || {}).cloud || {})[`${provider}/${model}`] || "");
+      button = composeThinkButton("cloud", model, currentModeId, choice);
+    } else {
+      const snapshot = await window.agentChatPro.loadSettings();
+      const modesRaw = window._cachedModes && window._cachedModes.length ? window._cachedModes : await window.agentChatPro.listModes();
+      const mode = (Array.isArray(modesRaw) ? modesRaw : []).find((m) => m.id === currentModeId);
+      const modeKey = currentModeId || "regular";
+      const sshChoice = String((((snapshot.thinkingChoices || {}).ssh || {})[modeKey]) || "").trim();
+      const modeLevel = (mode && ["eco", "high", "low", "none"].includes(mode.thinkingLevel)) ? mode.thinkingLevel : "medium";
+      const levelValue = ["eco", "high", "medium", "low", "none"].includes(sshChoice) ? sshChoice : modeLevel;
+      const levelId = THINK_CLAUDE_LEVEL_REVERSE[levelValue] || "medium";
+      const modeModel = thinkModeModelText(mode);
+      button = composeThinkButton(currentConnectionMode, modeModel || (thinkModelCache ? thinkModelCache.model : "") || "", modeKey, levelId);
+    }
+  } catch { button = "未设置模型"; } // 拉取失败回退：不闪空串
+  if (seq !== thinkButtonSeq) return;
+  const buttonEl = document.querySelector("#think-level-trigger");
+  if (buttonEl) buttonEl.textContent = button;
 };
 let thinkModelStamp = 0;
 const THINK_MODEL_TTL = 5 * 60 * 1000;
@@ -5642,7 +5693,7 @@ async function refreshComposerModePopup() {
     const model = node.cloud?.model || "";
     const modelTag = document.createElement("div");
     modelTag.className = "think-member-model";
-    modelTag.textContent = formatThinkModelName(model) || "（未设置模型）"; // v3.54.1：群成员模型名同规则转写（GLM 5.3 形态）
+    modelTag.textContent = model || "（未设置模型）"; // v3.54.2 返工（用户令「万物皆可强绑 GLM 5.3-low」修了）：成员行回归原串显示，不做模型名转写——该格式只保留在思考常显按钮上
     section.append(modelTag);
     let profile = null;
     try { profile = (await window.agentChatPro.getThinkingProfile({ provider: node.cloud?.provider, model })).profile; } catch {}
@@ -5935,6 +5986,8 @@ async function refreshComposerModePopup() {
       let profile = null;
       try { profile = (await window.agentChatPro.getThinkingProfile({ provider, model })).profile; } catch {}
       modelEl.textContent = `cloud•${model || "未设置模型"}`; // 顶行先占位（模型域），挡位解出后重拼含英文标全串（composeThinkTop）
+      // v3.54.2 思考按钮常显同步（挡位解出前的占位态=纯模型名）
+      { const thinkBtnCloudEl = document.querySelector("#think-level-trigger"); if (thinkBtnCloudEl) thinkBtnCloudEl.textContent = composeThinkButton("cloud", model, currentModeId, choice); }
       // v3.49.0 顶行可点=快捷切换模型（任务#4：云端模式仅此入口，群聊态在 buildSlider 前已 return）
       const arrowEl = document.querySelector("#think-model-arrow");
       const popoverEl = document.querySelector("#think-model-popover");
@@ -5964,8 +6017,9 @@ async function refreshComposerModePopup() {
       renderTrackMarks(ticksRow, levelsRow, levels, Number(slider.value));
       const active = levels[Number(slider.value)] || levels[0];
       modelEl.textContent = composeThinkTop("cloud", model, currentModeId, active.id);
+      { const thinkBtnCloudTop = document.querySelector("#think-level-trigger"); if (thinkBtnCloudTop) thinkBtnCloudTop.textContent = composeThinkButton("cloud", model, currentModeId, active.id); } // v3.54.2 按钮同步（挡位解出态）
       renderMeta(active, Boolean(choice));
-      slider.oninput = () => { renderSliderTheme(slider, levels); syncMarkActive(ticksRow, levelsRow, Number(slider.value)); modelEl.textContent = composeThinkTop("cloud", model, currentModeId, levels[Number(slider.value)].id); };
+      slider.oninput = () => { renderSliderTheme(slider, levels); syncMarkActive(ticksRow, levelsRow, Number(slider.value)); modelEl.textContent = composeThinkTop("cloud", model, currentModeId, levels[Number(slider.value)].id); const thinkBtnCloudInput = document.querySelector("#think-level-trigger"); if (thinkBtnCloudInput) thinkBtnCloudInput.textContent = composeThinkButton("cloud", model, currentModeId, levels[Number(slider.value)].id); };
       slider.onchange = () => { applyChoice(levels[Number(slider.value)].id); maybeShowThinkEgg(levels, Number(slider.value)); };
     } else {
       // SSH / 本机 claude 引擎：挡位=会话偏好（settings.thinkingChoices.ssh[工作模式]），
@@ -5991,12 +6045,16 @@ async function refreshComposerModePopup() {
       // v3.25.1 顶行重写（用户令）：（连接模式）•（模型 工作模式英标 思考挡英标）——ssh•GLM 5.3 flash auto 形态；
       // v3.24.3 模型渐显机制保留（模式显式配置优先 thinkModeModelText 去[后缀]，否则后台拉生效模型重拼）
       const stampTop = (m, lvl) => composeThinkTop(currentConnectionMode, m, modeKey, lvl ?? levelId);
+      // v3.54.2 思考按钮常显同步（SSH/本机：模式显式模型生效/后台拉生效模型两态）
+      const syncThinkButtonSsh = (m, lvl) => { const el = document.querySelector("#think-level-trigger"); if (el) el.textContent = composeThinkButton(currentConnectionMode, m, modeKey, lvl ?? levelId); };
       const modeModel = thinkModeModelText(mode);
       modelEl.textContent = stampTop(modeModel);
+      syncThinkButtonSsh(modeModel);
       if (!modeModel) {
         fetchThinkRemoteModel().then((remoteModel) => {
           if (stamp !== thinkModelStamp || !remoteModel) return; // 面板已重建/拿不到 → 不追加
           modelEl.textContent = stampTop(remoteModel);
+          syncThinkButtonSsh(remoteModel);
         });
       }
       const levels = THINK_SSH_LEVELS;
@@ -6016,7 +6074,7 @@ async function refreshComposerModePopup() {
       renderTrackMarks(ticksRow, levelsRow, levels, Number(slider.value));
       const active = levels[Number(slider.value)] || levels[0];
       renderMeta(active, Boolean(sshChoice));
-      slider.oninput = () => { renderSliderTheme(slider, levels); syncMarkActive(ticksRow, levelsRow, Number(slider.value)); modelEl.textContent = stampTop(modeModel || (thinkModelCache && thinkModelCache.model) || "", levels[Number(slider.value)].id); };
+      slider.oninput = () => { renderSliderTheme(slider, levels); syncMarkActive(ticksRow, levelsRow, Number(slider.value)); modelEl.textContent = stampTop(modeModel || (thinkModelCache && thinkModelCache.model) || "", levels[Number(slider.value)].id); syncThinkButtonSsh(modeModel || (thinkModelCache && thinkModelCache.model) || "", levels[Number(slider.value)].id); };
       slider.onchange = () => { applyChoice(levels[Number(slider.value)].id); maybeShowThinkEgg(levels, Number(slider.value)); };
     }
   };
@@ -6038,6 +6096,8 @@ if (elements.composerModeTrigger) {
     event.stopPropagation();
     composerModePopupOpen = !composerModePopupOpen;
     if (composerModePopupOpen) {
+      // v3.54.2 三弹层互斥：开模式弹层时思考弹层同关
+      if (thinkLevelPopupOpen) { thinkLevelPopupOpen = false; const tp = document.querySelector("#think-level-popup"); if (tp) tp.hidden = true; }
       await refreshComposerModePopup();
     }
     if (elements.composerModePopup) elements.composerModePopup.hidden = !composerModePopupOpen;
@@ -6048,6 +6108,8 @@ if (elements.composerModeTrigger) {
 // 拖滑条（含群聊逐成员挡位）时习惯把鼠标拖出面板边界再释放，合成 click 的 target
 // 会落在面板外的公共祖先上，旧逻辑按 click 目标判定=拖动一结束面板直接消失，拖好的
 // 挡位来不及走 change 存档。按击起点在面板内 → 这次点击一概不算「点外面」。
+// v3.54.2 注意：本守卫必须保持在顶层 click 注册序的第 2 位（外链拦截之后）——
+// test-v3-45-5 A1 按注册序取守卫 handler；思考弹层块排在守卫之后。
 let modePopupPress = { inside: false };
 document.addEventListener("pointerdown", (event) => {
   modePopupPress.inside = Boolean(event.target?.closest?.(".composer-mode-selector"));
@@ -6055,6 +6117,33 @@ document.addEventListener("pointerdown", (event) => {
 document.addEventListener("click", (event) => {
   if (composerModePopupOpen && !modePopupPress.inside && !event.target.closest(".composer-mode-selector")) closeComposerModePopup();
 });
+
+// v3.54.2 思考程度常显按钮（用户令：「GLM 5.3-low」常显=当前模型-思考挡，发送按钮左侧、去胶囊边）；
+// 点击开思考弹层（think-panel 由工作模式弹层迁入；滑条渲染链 refreshComposerModePopup 不变——
+// 模式/思考/技能三弹层互斥+点外关闭，与 skill-popup 同款三态模式）。注册序在模式守卫之后。
+if (document.querySelector("#think-level-trigger")) {
+  document.querySelector("#think-level-trigger").addEventListener("click", async (event) => {
+    event.stopPropagation();
+    thinkLevelPopupOpen = !thinkLevelPopupOpen;
+    if (thinkLevelPopupOpen) {
+      if (composerModePopupOpen) { composerModePopupOpen = false; if (elements.composerModePopup) elements.composerModePopup.hidden = true; } // 面板互斥（同 6180 技能互斥语义）
+      await refreshComposerModePopup();
+    }
+    const popup = document.querySelector("#think-level-popup");
+    if (popup) popup.hidden = !thinkLevelPopupOpen;
+  });
+  // 点外关闭（判定起点在 #think-level-selector 内则不算点外——与技能弹层 pointerdown 同款修复）
+  document.addEventListener("pointerdown", (event) => {
+    thinkLevelPopupPress.inside = Boolean(event.target?.closest?.("#think-level-selector"));
+  });
+  document.addEventListener("click", (event) => {
+    if (thinkLevelPopupOpen && !thinkLevelPopupPress.inside && !event.target.closest("#think-level-selector")) {
+      thinkLevelPopupOpen = false;
+      const popup = document.querySelector("#think-level-popup");
+      if (popup) popup.hidden = true;
+    }
+  });
+}
 
 /* ── v3.50.0 技能库面板（口令一键填入 / 技能·判断词汇·定时任务管理）────────────
  * 入口=composer 🧩 按钮；数据=skills:list + schedules:list；
@@ -6178,6 +6267,8 @@ if (document.querySelector("#skill-trigger")) {
     skillPopupOpen = !skillPopupOpen;
     if (skillPopupOpen) {
       if (composerModePopupOpen) { composerModePopupOpen = false; if (elements.composerModePopup) elements.composerModePopup.hidden = true; } // 两面板互斥
+      // v3.54.2：思考弹层同入互斥体系（三弹层互斥=模式/思考/技能）
+      if (thinkLevelPopupOpen) { thinkLevelPopupOpen = false; const tp = document.querySelector("#think-level-popup"); if (tp) tp.hidden = true; }
       await renderSkillPanel();
     }
     const popup = document.querySelector("#skill-popup");
@@ -6676,6 +6767,8 @@ function updateModeDisplay(mode) {
     badge.textContent = `${mode.icon} ${mode.name}`;
     badge.title = `${mode.name}：${mode.description}`;
   }
+  // v3.54.2 思考程度常显按钮：模式/连接变化触发面（启动/ populateSettings）同步真实模型-挡位文案。
+  requestThinkButtonSync();
 }
 
 // v3.49.2（用户令）：模式管理三功能（编辑/导入/导出）整链移除——原侧栏 #mode-import/#mode-export

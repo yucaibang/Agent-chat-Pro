@@ -519,23 +519,28 @@ header p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
    不用 grid-template-areas：显式 areas 会把 attachment-list 的 auto-placement 挤进胶囊行空格；
    改全显式 row/column 定位（attachment-list 保有 grid-column: 1 / -1 + 显式 row 1）。
    每件 grid 定位与 DOM 顺序解耦，「＋行首」因此可行。 */
-.composer { flex: 0 0 auto; margin-top: auto; display: grid; grid-template-columns: auto auto auto auto minmax(0, 1fr) auto; grid-template-rows: auto auto auto; align-items: center; gap: 5px 8px; border: 1px solid var(--border-input); background: var(--bg-composer); border-radius: 15px; padding: 8px 9px 8px 14px; box-shadow: var(--shadow-composer); position: relative; }
+.composer { flex: 0 0 auto; margin-top: auto; display: grid; grid-template-columns: auto auto auto auto auto auto minmax(0, 1fr) auto; grid-template-rows: auto auto auto; align-items: center; gap: 5px 8px; border: 1px solid var(--border-input); background: var(--bg-composer); border-radius: 15px; padding: 8px 9px 8px 14px; box-shadow: var(--shadow-composer); position: relative; } /* v3.54.2：八列（行尾加思考程度常显按钮 c6=发送左侧，send 顺移 c8，弹性缓冲隔开思考钮与发送钮） */
 .composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px #b7824f55, var(--shadow-composer); }
 .composer.busy textarea { color: var(--text-tertiary); }
 .attachment-list { grid-row: 1; grid-column: 1 / -1; display: flex; gap: 7px; flex-wrap: wrap; padding: 2px 0 4px; }
 /* v3.51.0 三行定位声明区（每件显式 row+column；v3.51.3 用户令「发送钮挪入胶囊行但左右侧不变」——
    prompt 输入框升全宽跨 col1-6（原 col5 弹性列并入），send 移 row3 最右端 col6（胶囊四件仍左段 col1-4，
    col5 弹性空隙隔开=左右侧形态不变，发送大圆钮 36px 略高于 32px 胶囊=居中对齐视觉锚点） */
-.composer .prompt-wrap { grid-row: 2; grid-column: 1 / 7; }
-.composer #send { grid-row: 3; grid-column: 6; }
+.composer .prompt-wrap { grid-row: 2; grid-column: 1 / 9; } /* v3.54.2：跨全宽随八列扩展 */
+.composer #send { grid-row: 3; grid-column: 8; } /* v3.54.2：最右端 c8（思考钮 c6 落发送左侧） */
 .composer #attach { grid-row: 3; grid-column: 1; }
 /* v3.54.1（用户令）：权限按钮落上传键（＋）右边第一区（显式格位根治 r1 空置 auto-placement
    悬浮缺陷=[hidden] 全局兜底使 attachment-list 隐藏时第一行无占位者，新件漏显式声明即被塞入 r1c1）；
-   听说/技能/工作模式顺移右一列。 */
+   听说/技能/工作模式顺移右一列。v3.54.2：思考程度按钮落 c6（用户令：发送按钮左侧），send 顺移 c8。 */
 .composer #permission-selector { grid-row: 3; grid-column: 2; }
 .composer #voice { grid-row: 3; grid-column: 3; }
 .composer #skill-selector { grid-row: 3; grid-column: 4; }
 .composer #composer-mode-selector { grid-row: 3; grid-column: 5; }
+.composer #think-level-selector { grid-row: 3; grid-column: 6; } /* v3.54.2（用户令）：思考程度=发送按钮左侧 */
+/* v3.54.2 思考程度常显按钮（去胶囊边=无边框纯文字，区别于胶囊行药丸形态——用户令「去胶囊边」）：
+   文案=当前模型-思考挡（GLM 5.3-low）由 composeThinkButton 常显同步 */
+.composer #think-level-trigger { height: 32px; border: 0; border-radius: 16px; background: none; padding: 0 4px; color: var(--text-secondary); font-size: 12.5px; font-weight: 600; letter-spacing: .2px; white-space: nowrap; cursor: pointer; transition: color .15s; }
+.composer #think-level-trigger:hover { color: var(--text-primary); }
 .attachment-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; color: var(--text-secondary); background: var(--bg-attachment-chip); border: 1px solid var(--border-attachment); border-radius: 7px; padding: 5px 7px 5px 9px; font-size: 12px; }
 .attachment-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attachment-chip button { color: var(--text-secondary); background: transparent; border: 0; font-size: 16px; line-height: 1; padding: 0; }
@@ -571,7 +576,7 @@ textarea::placeholder { color: var(--text-muted); }
    attr() 取属性不受影响；data-label 未填充时 content 空串=优雅降级为纯图标。 */
 .composer #voice, .composer #skill-trigger, .composer-mode-trigger { height: 32px; padding: 0 12px; border-radius: 16px; }
 .composer #attach { height: 34px; border-radius: 17px; }
-.composer #skill-trigger { font-size: 13px; min-width: 0; }
+.composer #skill-trigger { font-size: 13px; min-width: 0; white-space: nowrap; } /* v3.54.2（用户令「技能按钮爆了」）：禁换行根治文字竖排爆行——稍窄窗下拉长成短胶囊横排 */
 .composer-mode-trigger { display: inline-flex; align-items: center; gap: 5px; font-size: 15px; }
 .composer-mode-trigger::after { content: attr(data-label); font-size: 12px; font-weight: 600; letter-spacing: .3px; white-space: nowrap; }
 /* ── v3.36.0 输入栏「听说」语音转文字（录音→云端转录→文字插入输入框），录音态红色脉动 ── */
