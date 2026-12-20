@@ -588,8 +588,8 @@ async function runVersionTests() {
       "三内置 name 域旧名全清除（desc 保留「原 XX」溯引帮助老用户认知）"
     );
     assert.strictEqual(BUILTIN_MODES.automatic.name.indexOf("自动化"), -1, "「自动化模式」退场");
-    assert.ok(!indexSrc.includes('id="mode-name">高危审批') && !indexSrc.includes('id="mode-selector"'), "v3.49.0 任务#5：侧栏模式选择块整体删除（模式切换唯一入口=输入栏浮层弹出菜单，编辑/导入/导出迁思考面板 manage chips）");
-    assert.ok(indexSrc.includes('id="composer-mode-selector"'), "输入栏浮层模式入口完整保留（侧栏删除只砍入口块）");
+    assert.ok(!indexSrc.includes('id="mode-name">高危审批') && !indexSrc.includes('id="mode-selector"'), "v3.49.0 任务#5：侧栏模式选择块整体删除（v3.54.3 再滚更：输入栏「⚡ 完全权限」快捷按钮也拆除）");
+    assert.ok(!indexSrc.includes('id="composer-mode-selector"'), "v3.54.3：输入栏浮层模式入口也应拆除（模式切换唯一入口=「🛡 权限」菜单 v3.54.0 起）");
     assert.ok(!indexSrc.includes("常规模式"), "旧静态文案清除");
     assert.ok(rendererSrc.includes("modelEl.textContent = composeThinkTop("), "云端顶行唯一写入=composeThinkTop 全串");
     assert.ok(rendererSrc.includes("modelEl.textContent = stampTop("), "SSH/本机顶行走 stampTop（含后台渐显重拼）");

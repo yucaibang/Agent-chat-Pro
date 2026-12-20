@@ -72,18 +72,18 @@ check("index：#think-level-selector（含 #think-level-trigger 与 #think-level
   if (!(idxTrigger < idxSend)) throw new Error("思考按钮应位于发送按钮之前（DOM 序=发送左侧）");
 });
 
-check("index：think-panel 迁移面——面板只存在于思考弹层，工作模式弹层回归纯模式列表", () => {
+check("index：think-panel 迁移面——面板只存在于思考弹层；工作模式弹层已随 v3.54.3 整机拆除（模式切换唯一入口=「🛡 权限」菜单）", () => {
   const idxModePopup = html.indexOf('id="composer-mode-popup"');
   const idxSkillPopup = html.indexOf('id="skill-popup"');
   const idxThinkPopup = html.indexOf('id="think-level-popup"');
   const idxThinkPanel = html.indexOf('id="think-panel"');
   const idxModeList = html.indexOf('id="composer-mode-list"');
   if (!(idxThinkPopup > 0 && idxThinkPanel > idxThinkPopup)) throw new Error("think-panel 应在思考弹层内");
-  // 工作模式弹层段（composer-mode-popup 到 think-level-popup 之间）不得再含 think-panel
-  const modePopupSegment = html.slice(idxModePopup, idxThinkPopup);
-  if (modePopupSegment.includes('id="think-panel"')) throw new Error("工作模式弹层仍含 think-panel（迁移未做干净）");
-  if (idxModeList < 0 || idxModeList > idxThinkPopup) throw new Error("模式列表应在工作模式弹层内（位于思考弹层之前的 DOM 段）");
-  assert.ok(idxModePopup > 0 && idxModePopup > idxSkillPopup, "mode 弹层 DOM 在册");
+  // v3.54.3 滚更：工作模式弹层整机拆除（模式快捷按钮+弹层+模式列表同批下线）——
+  // think-panel 只许在思考弹层；「模式切换唯一入口=「🛡 权限」菜单」由 test-v3-54-3 ③组把守
+  if (idxThinkPanel < 0 || html.slice(0, idxThinkPanel).includes('id="think-panel"')) throw new Error("think-panel 应只存在一份（思考弹层内）");
+  if (idxModePopup >= 0 || idxModeList >= 0) throw new Error("v3.54.3：工作模式弹层/模式列表应已整机拆除");
+  assert.ok(idxSkillPopup > 0, "skill 弹层在册");
 });
 
 check("renderer：composeThinkButton 定义+formatThinkModelName 消费+「-挡」连接+空模型域占位", () => {
@@ -135,7 +135,9 @@ check("renderer：思考弹层三态开关+互斥+点外关闭+closeComposerMode
   assert.ok(renderer.includes("thinkPopupCloseEl.hidden = true;"), "closeComposerModePopup 应同收思考弹层");
   const skillMutex = renderer.indexOf("v3.54.2：思考弹层同入互斥体系");
   if (skillMutex < 0) throw new Error("技能弹层互斥行未扩展（三弹层互斥体系）");
-  assert.ok(renderer.includes("v3.54.2 三弹层互斥：开模式弹层时思考弹层同关"), "模式弹层互斥行未扩展");
+  // v3.54.3 滚更：模式弹层整机拆除，原「开模式弹层时思考弹层同关」互斥行随绑定块下线——
+  // 互斥体系剩「技能/权限/思考」三件（工作模式按钮拆除由 test-v3-54-3 ③组把守）
+  assert.ok(!renderer.includes("v3.54.2 三弹层互斥：开模式弹层时思考弹层同关"), "v3.54.3：模式弹层互斥绑定应已随拆除下线");
 });
 
 check("renderer：滑条渲染链零重排（refreshComposerModePopup 的 id 查询与面板所在弹层解耦）", () => {
@@ -156,16 +158,16 @@ check("styles：#skill-trigger white-space: nowrap + 去胶囊边思考钮形态
   assert.ok(triggerLine.includes("white-space: nowrap"), "思考钮文字应禁换行");
 });
 
-console.log("── ⑥ 八列格位（c6 思考钮/send c8）──");
+console.log("── ⑥ 七列格位（v3.54.3 滚更：删「⚡ 完全权限」后八列→七列，c5 归弹性、send 顺移 c7）──");
 
-check("styles：composer 八列 + 思考钮 c6 + send c8 + prompt 全宽 1/9", () => {
+check("styles：composer 七列 + 思考钮 c6（真贴发送键左侧）+ send c7 + prompt 全宽 1/8", () => {
   const composerLine = styles.split("\n").find((line) => line.startsWith(".composer {"));
-  assert.ok(composerLine && composerLine.includes("grid-template-columns: auto auto auto auto auto auto minmax(0, 1fr) auto"), "八列模板缺");
+  assert.ok(composerLine && composerLine.includes("grid-template-columns: auto auto auto auto minmax(0, 1fr) auto auto"), "七列模板缺（八列应已随按钮拆除滚更）");
   const thinkLine = styles.split("\n").find((line) => line.startsWith(".composer #think-level-selector"));
-  assert.ok(thinkLine && thinkLine.includes("grid-row: 3; grid-column: 6;"), "思考钮应落 c6（发送按钮左侧）");
+  assert.ok(thinkLine && thinkLine.includes("grid-row: 3; grid-column: 6;"), "思考钮应落 c6（紧贴发送键左侧）");
   const sendLine = styles.split("\n").find((line) => line.startsWith(".composer #send"));
-  assert.ok(sendLine && sendLine.includes("grid-column: 8;"), "send 应落 c8 最右端");
-  if (!/\.composer \.prompt-wrap \{ grid-row: 2; grid-column: 1 \/ 9; \}/.test(styles)) throw new Error("prompt-wrap 全宽应随八列 1/9");
+  assert.ok(sendLine && sendLine.includes("grid-column: 7;"), "send 应落 c7 最右端");
+  if (!/\.composer \.prompt-wrap \{ grid-row: 2; grid-column: 1 \/ 8; \}/.test(styles)) throw new Error("prompt-wrap 全宽应随七列 1/8");
 });
 
 (process.argv[1] === __filename ? (() => {

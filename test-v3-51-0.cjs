@@ -109,27 +109,26 @@ check(".composer 三行模板与 6 列弹性列在册", () => {
   const composerLine = styles.split("\n").find((line) => line.startsWith(".composer {"));
   if (!composerLine) throw new Error(".composer 主声明缺");
   for (const fragment of [
-    "grid-template-columns: auto auto auto auto auto auto minmax(0, 1fr) auto", // v3.54.2：八列（思考钮 c6，弹性缓冲 c7 后 send c8）
+    "grid-template-columns: auto auto auto auto minmax(0, 1fr) auto auto", // v3.54.3：七列（删「⚡ 完全权限」工作模式按钮；c5 归弹性缓冲、思考钮 c6、send 顺移 c7）
     "grid-template-rows: auto auto auto"
   ]) {
     if (!composerLine.includes(fragment)) throw new Error(`.composer 缺「${fragment}」`);
   }
 });
 
-check("row2：输入框升全宽跨 col1-8（v3.51.3 发送钮进胶囊行；v3.54.2 八列扩展）", () => {
-  if (!/\.composer \.prompt-wrap \{ grid-row: 2; grid-column: 1 \/ 9; \}/.test(styles)) throw new Error("prompt-wrap 未升全宽跨 col1-8（v3.54.2 八列）");
-  if (!/\.composer #send \{ grid-row: 3; grid-column: 8; \}/.test(styles)) throw new Error("send 应落 row3 col8（v3.54.2 胶囊行最右端，思考钮落其左侧）");
+check("row2：输入框升全宽跨 col1-7（v3.51.3 发送钮进胶囊行；v3.54.3 七列随按钮拆除收缩）", () => {
+  if (!/\.composer \.prompt-wrap \{ grid-row: 2; grid-column: 1 \/ 8; \}/.test(styles)) throw new Error("prompt-wrap 未升全宽跨 col1-7（v3.54.3 七列）");
+  if (!/\.composer #send \{ grid-row: 3; grid-column: 7; \}/.test(styles)) throw new Error("send 应落 row3 col7（v3.54.3 胶囊行最右端，思考钮 c6 紧贴其左侧）");
 });
 
-check("row3：胶囊行七件全显式定位且 ＋ 行首（col1）、思考钮第六位（c6，v3.54.2 用户令思考程度落发送按钮左侧）、发送独占最右（col8）", () => {
+check("row3：胶囊行六件全显式定位且 ＋ 行首（col1）、思考钮第六位（c6，v3.54.3 用户令思考程度真贴发送键左侧）、发送独占最右（col7）；工作模式按钮列位声明应随拆除消失", () => {
   const expect = [
     [".composer #attach", "grid-row: 3; grid-column: 1;", "＋ 应行首（col1）"],
     [".composer #permission-selector", "grid-row: 3; grid-column: 2;", "🛡权限 第二位（v3.54.1 上传键右边）"],
     [".composer #voice", "grid-row: 3; grid-column: 3;", "🎤 第三位（v3.54.1 顺移）"],
     [".composer #skill-selector", "grid-row: 3; grid-column: 4;", "🧩 第四位（v3.54.1 顺移）"],
-    [".composer #composer-mode-selector", "grid-row: 3; grid-column: 5;", "🛡工作模式 第五位（v3.54.1 顺移）"],
-    [".composer #think-level-selector", "grid-row: 3; grid-column: 6;", "🧠思考程度 第六位（v3.54.2 用户令：发送按钮左侧）"],
-    [".composer #send", "grid-row: 3; grid-column: 8;", "○发送 最右端（col8，c7=弹性缓冲隔开思考钮）"]
+    [".composer #think-level-selector", "grid-row: 3; grid-column: 6;", "🧠思考程度 第六位（v3.54.3 用户令：真贴发送键左侧）"],
+    [".composer #send", "grid-row: 3; grid-column: 7;", "○发送 最右端（col7，c5=弹性缓冲隔开技能与思考钮）"]
   ];
   for (const [selector, declaration, why] of expect) {
     const line = styles.split("\n").find((line) => line.startsWith(selector + " {"));
@@ -156,9 +155,9 @@ check("旧单列残留清除：prompt-wrap 不得再带 grid-column: 1", () => {
 
 console.log("── ② 胶囊形态与 🛡 文字 ──");
 
-check("胶囊统一形态：32px 全圆角（voice/🧩/🛡）+ ＋圆钮 + 🧩 禁换行（v3.54.2 爆行根治）", () => {
-  if (!/\.composer #voice, \.composer #skill-trigger, \.composer-mode-trigger \{ height: 32px; padding: 0 12px; border-radius: 16px; \}/.test(styles)) {
-    throw new Error("三件胶囊 32px/16px 统一声明缺");
+check("胶囊统一形态：32px 全圆角（voice/🧩 两件；v3.54.3 工作模式按钮拆除后退出复合选择器）+ ＋圆钮 + 🧩 禁换行（v3.54.2 爆行根治）", () => {
+  if (!/\.composer #voice, \.composer #skill-trigger \{ height: 32px; padding: 0 12px; border-radius: 16px; \}/.test(styles)) {
+    throw new Error("两件胶囊 32px/16px 统一声明缺");
   }
   const attachLine = styles.split("\n").find((line) => line.startsWith(".composer #attach {") && line.includes("border-radius"));
   if (!attachLine || !attachLine.includes("border-radius: 17px")) throw new Error("＋ 行首圆钮形态缺");
@@ -166,20 +165,18 @@ check("胶囊统一形态：32px 全圆角（voice/🧩/🛡）+ ＋圆钮 + �
   if (!skillLine || !skillLine.includes("white-space: nowrap")) throw new Error("🧩 缺 white-space: nowrap（v3.54.2 文字竖排爆行根治）；");
 });
 
-check("🛡 文字走 ::after attr(data-label)（textContent 覆写面外渲染）", () => {
-  if (!/\.composer-mode-trigger::after \{ content: attr\(data-label\)/.test(styles)) throw new Error("::after attr(data-label) 缺");
-  if (!/\.composer-mode-trigger \{ display: inline-flex; align-items: center; gap: 5px;/.test(styles)) throw new Error("🛡 胶囊 inline-flex 形态缺");
+check("🛡 工作模式按钮已拆除（v3.54.3 退役）：::after attr(data-label) 文案面与 inline-flex 胶囊样式同批下线", () => {
+  if (/\.composer-mode-trigger::after \{ content: attr\(data-label\)/.test(styles)) throw new Error("::after attr(data-label) 应删除");
+  if (/\.composer-mode-trigger \{ display: inline-flex/.test(styles)) throw new Error("🛡 胶囊 inline-flex 样式应删除");
 });
 
-check("renderer：dataset.label 写入与 textContent 图标行同点（渲染权独占语义不破）", () => {
+check("renderer：工作模式按钮渲染权已退役（v3.54.3）——图标/data-label/类名覆写随按钮拆除", () => {
   const anchor = renderer.indexOf("function updateModeDisplay(mode) {");
   if (anchor < 0) throw new Error("updateModeDisplay 函数缺");
   const block = renderer.slice(anchor).match(/[\s\S]*?\n\}/);
   if (!block) throw new Error("updateModeDisplay 函数体截取失败");
   const body = block[0];
-  if (!body.includes("elements.composerModeTrigger.textContent = mode.icon;")) throw new Error("图标渲染权行应原样保留");
-  if (!body.includes("elements.composerModeTrigger.dataset.label = mode.name;")) throw new Error("data-label 写入缺");
-  if (!body.includes('composer-mode-trigger ${mode.skipPermissions ? "automatic" : "safe"}')) throw new Error("类名模板行原样保留");
+  if (body.includes("elements.composerModeTrigger")) throw new Error("按钮覆写段应随 v3.54.3 拆除（图标渲染权唯留头部徽标 iconEl）");
 });
 
 console.log("── ③ HTML 与旧测试锚 ──");
@@ -191,8 +188,8 @@ check("index：🧩 带字「🧩 技能」+ voice/send 结构原样", () => {
   if (!html.includes('stop-icon"')) throw new Error("stop-icon 缺");
 });
 
-check("类名模板行原样（test-v3-24-0 断言语义不变）", () => {
-  assert.ok(renderer.includes('composer-mode-trigger ${mode.skipPermissions ? "automatic" : "safe"}'), "按钮类名仍应随模式");
+check("按钮类名覆写退役（v3.54.3：test-v3-24-0 断言同批滚更）", () => {
+  assert.ok(!renderer.includes('composer-mode-trigger ${mode.skipPermissions ? "automatic" : "safe"}'), "类名模板行应随按钮拆除移除");
 });
 
 check("死类名不复用 + 录音态样式保留（旧锚）", () => {
@@ -214,10 +211,9 @@ check("弹层重锚 .composer：selector static + composer relative + popup 贴�
   }
 });
 
-check("极窄窗 media 兜底在册（≤480px 藏 🛡 文字）", () => {
-  if (!/\.composer-mode-trigger::after \{ display: none; \}/.test(styles.split("\n").find((line) => line.includes("max-width: 480px")) || "")) {
-    throw new Error("480px media 缺 ::after 隐藏");
-  }
+check("极窄窗 media 兜底在册（v3.54.3 滚更：🛡 ::after 隐藏项随拆除下线，🧩 padding 缩窄保留）", () => {
+  const mediaLine = styles.split("\n").find((line) => line.includes("max-width: 480px")) || "";
+  if (!/\.composer #skill-trigger \{ padding: 0 9px; \}/.test(mediaLine)) throw new Error("480px media 缺 🧩 padding 缩窄");
 });
 
 (process.argv[1] === __filename ? (async () => {

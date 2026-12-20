@@ -175,14 +175,10 @@
             <div class="think-panel" id="skill-panel"></div>
           </div>
         </div>
-        <div class="composer-mode-selector" id="composer-mode-selector">
-          <button id="composer-mode-trigger" type="button" class="composer-mode-trigger" title="工作模式">🛡</button>
-          <div class="composer-mode-popup" id="composer-mode-popup" hidden>
-            <div class="composer-mode-list" id="composer-mode-list" hidden></div>
-            <!-- v3.54.2（用户令返工）：think-panel 整块迁出至 #think-level-selector 弹层——
-                 模式列表与思考滑条分家；渲染链 id 查询与面板所在弹层解耦，零 JS 重排 -->
-          </div>
-        </div>
+        <!-- v3.54.3（用户令）：「⚡ 完全权限」工作模式快捷按钮整块删除——三档模式切换唯一入口
+             收敛为「🛡 权限」菜单（v3.54.0 起功能已覆盖）；同时根治胶囊行窄窗溢出挤压（技能/完全权限重叠） -->
+        <!-- v3.54.0 权限菜单（用户令 2026-12-19：GPT 式三选项独立按钮——思考面板三 chips 迁出至此）：
+             AI 执行命令应如何核准？要求核准=按需审批(eco) / 代我核准=高危审批(regular) / 完全存取权=完全权限(automatic)。
         <!-- v3.54.0 权限菜单（用户令 2026-12-19：GPT 式三选项独立按钮——思考面板三 chips 迁出至此）：
              AI 执行命令应如何核准？要求核准=按需审批(eco) / 代我核准=高危审批(regular) / 完全存取权=完全权限(automatic)。
              选「完全存取权」且思考挡位最高时触发图2 式警告弹窗（permission-warning-dialog）。 -->
@@ -207,6 +203,9 @@
                      分「视觉 / 文本」两组按返回序排，展开符「∧」收起符「∨」。 -->
               <div class="think-model-row">
                 <div class="think-model" id="think-model">—</div>
+                <!-- v3.54.3（方案 A·用户拍板「入口显化」）：显眼「切换模型 ▾」胶囊——点它弹官方模型列表
+                     （视觉/文本两组），与顶行文案/∨ 箭头同链 toggle（v3.49.0 链路原样复用，零新链路） -->
+                <button type="button" class="think-model-switch" id="think-model-switch" title="切换模型（按官方模型列表，分视觉 / 文本两组）" hidden>切换模型 ▾</button>
                 <button type="button" class="think-model-arrow" id="think-model-arrow" title="切换模型" hidden>∨</button>
                 <button type="button" class="think-reset" id="think-reset" title="恢复默认挡位（清除挡位偏好记忆）" hidden>↻</button>
               </div>

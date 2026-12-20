@@ -222,8 +222,10 @@ const sandbox = {
 };
 sandbox.globalThis = sandbox;
 
-/* 群面板内部态透出口（let 绑定不出 vm 全局，script 附录摘取——closeComposerModePopup/elements 为顶层可达） */
-const SOURCE_SUFFIX = "\n;globalThis.__acpModeGate = { press: () => modePopupPress, setOpen: (v) => { composerModePopupOpen = Boolean(v); }, close: closeComposerModePopup, popup: () => elements.composerModePopup };";
+/* 群面板内部态透出口（let 绑定不出 vm 全局，script 附录摘取——closeComposerModePopup/elements 为顶层可达）
+   v3.54.3 滚更：工作模式弹层整机拆除（elements.composerModePopup 下线=undefined）——守卫的活语义
+   是收思考弹层（closeComposerModePopup 顺收 #think-level-popup），popup 透出口改指思考弹层=真面板 */
+const SOURCE_SUFFIX = "\n;globalThis.__acpModeGate = { press: () => modePopupPress, setOpen: (v) => { composerModePopupOpen = Boolean(v); }, close: closeComposerModePopup, popup: () => document.querySelector(\"#think-level-popup\") };";
 const vmSource = rendererSrc + SOURCE_SUFFIX;
 try { vm.createContext(sandbox); vm.runInContext(vmSource, sandbox, { filename: "renderer.js" }); } catch (error) { console.error("eval 失败:", error); process.exit(1); }
 const GATE = () => sandbox.__acpModeGate;

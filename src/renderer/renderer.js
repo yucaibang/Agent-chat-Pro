@@ -14,9 +14,9 @@ const elements = {
   historyCount: document.querySelector("#history-count"),
   composer: document.querySelector("#composer"),
   send: document.querySelector("#send"),
-  composerModeTrigger: document.querySelector("#composer-mode-trigger"),
-  composerModePopup: document.querySelector("#composer-mode-popup"),
-  composerModeList: document.querySelector("#composer-mode-list"),
+  // v3.54.3（用户令）：「⚡ 完全权限」=工作模式快捷按钮（#composer-mode-trigger）整块删除——
+  // 三档模式切换唯一入口收敛为「🛡 权限」菜单（v3.54.0 起功能已覆盖）；elements 表三行随 HTML 同步下线
+
   stateText: document.querySelector("#state-text"),
   stateDot: document.querySelector("#state-dot"),
   // 阉割版 Bridge Edition：云端AI 放行队列（composer 上方浮层卡片）
@@ -283,6 +283,11 @@ function populateSettings(settings) {
   renderSshProfiles(settings);
   // v3.19.0 F3：高级设置三卡回填（自动/手动徽章 + 实值 + 适配器选中态）
   renderAdvancedPanels(settings);
+  // v3.54.3（用户令「思考常显要跟随模型名称变化」）：设置中心保存链（submit→populateSettings）
+  // 此前零触发——updateModeDisplay 才挂 requestThinkButtonSync，而设置保存走不到它 → 常显按钮
+  // 死在旧模型名（真机实锤「强绑 GLM 5.3，拖挡位才变」）。此处补触发面：启动回填/保存回填
+  // /切连接后所有 populateSettings 调用全量重算按钮文案（幂等+seq 竞态守卫，多触发无害）。
+  requestThinkButtonSync();
 }
 
 // ── v3.18.0 F4：SSH 多卡槽（AO 0.9.6 同构 + ACP 切槽即落库语义） ──
@@ -744,8 +749,8 @@ async function refreshBridgeStatus() {
 
 function setToolModeAppearance(enabled) {
   automaticTools = enabled;
-  // v3.24.0 修复「无论调哪个模式图标一直是护盾」：composerModeTrigger 的图标/标题/样式
-  // 不再在此按全局 skipPermissions 二值覆盖——图标渲染权统一收归 updateModeDisplay（按 mode.icon）。
+  // v3.24.0 修复退役（v3.54.3 兼注）：原先在此按全局 skipPermissions 覆写工作模式按钮图标/标题/样式
+  // 的链路已随「⚡ 完全权限」按钮拆除下线——图标渲染权收归 updateModeDisplay（按 mode.icon，头部徽标）。
   // 背景：populateSettings（全局设置回填）在模式切换保存后调用此处，旧全局布尔值与 workModeId 解耦，
   // 用户切到 ⚡自动化/🌿ECO 也永远被改写回 🛡（全局 false）。本函数只保留工作态布尔+拒授工具刷新。
   refreshDeniedToolActions();
@@ -766,7 +771,7 @@ async function changeToolMode(enabled) {
     setConnection(settings.skipPermissions ? `已允许 Claude 在${currentConnectionMode === "local" ? "本机" : " NAS"}自动执行工具` : "安全模式：需授权的工具会被拒绝", settings.skipPermissions ? "connected" : "");
     return true;
   } finally {
-    elements.composerModeTrigger?.blur();
+    // （v3.54.3）blur 原指 composerModeTrigger（工作模式按钮已拆除）——焦点回笼本体保留
     requestAnimationFrame(() => focusPrompt(true));
     setTimeout(() => focusPrompt(true), 80);
   }
@@ -908,8 +913,9 @@ function addMessage(kind, text = "", meta = {}) {
   content.className = "message-content";
   content.textContent = text;
   item.append(content);
-  // 右键菜单替代悬浮操作栏
-  item.addEventListener("contextmenu", (event) => showMessageContextMenu(event, item, kind));
+  // v3.54.3（用户令「整个聊天气泡都可右键触发」）：右键触发改为 #messages 容器事件委托
+  //（唯一挂点，见 addMessage 后委托段）——此处只落 kind 标记，供委托层还原菜单形态
+  item.dataset.msgKind = kind;
   // v3.15.2 修复：v3.15.0 改智能滚动时误删了挂载行，消息从不进 DOM → 聊天区空白 + token 计数器上浮到 header（右上角假象）
   elements.messages.append(item);
   // v3.15.0 智能滚动：自己发的消息（user）始终滚底；其他（assistant/工具卡出现）仅当用户已在底部附近才跟随
@@ -921,6 +927,28 @@ function addMessage(kind, text = "", meta = {}) {
 function isNearBottom() {
   const el = elements.messages;
   return el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+}
+
+// v3.54.3（用户令「在鼠标右键发送的聊天气泡时必须在左侧才可触发……整个聊天气泡都可右键触发」）：
+// 右键菜单触发改造为 #messages 容器事件委托（唯一挂点，替代原 per-item 绑定）——
+// ①closest(".message") 从实际点击目标向上找气泡：气泡内任何子元素（渲染块/代码块/表格/成员行）右键全命中；
+// ②条带吸附：点在气泡外但同一水平行（消息条带左右空白）→吸附到该行消息弹出——气泡 fit-content
+//   收缩后行内空白本不属于气泡事件区=真机「必须左侧/文字上才可弹」的实感来源，吸附根治；
+// ③纯空白区（无消息行）不弹（保持原有无菜单行为）。
+if (elements.messages) {
+  elements.messages.addEventListener("contextmenu", (event) => {
+    let item = event.target.closest?.(".message");
+    if (!item) {
+      for (const el of elements.messages.querySelectorAll(".message")) {
+        const rect = el.getBoundingClientRect();
+        if (event.clientY >= rect.top && event.clientY <= rect.bottom) { item = el; break; }
+      }
+    }
+    if (!item) return;
+    const kind = item.dataset.msgKind || (item.classList.contains("user") ? "user" : "assistant");
+    event.preventDefault();
+    showMessageContextMenu(event, item, kind);
+  });
 }
 
 /**
@@ -3986,6 +4014,9 @@ elements.form.addEventListener("submit", async (event) => {
     const formData = settingsFromForm();
     const settings = await window.agentChatPro.saveSettings(formData);
     populateSettings(settings);
+    // v3.54.3（用户令）：保存落盘后显性补一拍思考常显按钮重算——populateSettings 内的触发面
+    // 是 fire-and-forget 异步，这里再同步补一拍保证「改模型→保存→按钮立刻跟新模型名」（幂等无害）
+    requestThinkButtonSync();
     await refreshConversationList();
     if (conversationId && conversationCache.some((item) => item.id === conversationId)) await loadConversation(conversationId);
     else if (conversationCache.length) await loadConversation(conversationCache[0].id);
@@ -5325,8 +5356,10 @@ function closeComposerModePopup() {
   // （v3.49.0 原版 Open 在 refresh 体内随面板重开重置 false，此处不需要收口；拔顶层后语义补全）。
   thinkModelSwitcherOpen = false;
   const arrowCloseEl = document.querySelector("#think-model-arrow");
+  const switchCloseEl = document.querySelector("#think-model-switch");
   const popoverCloseEl = document.querySelector("#think-model-popover");
   if (arrowCloseEl) { arrowCloseEl.hidden = true; arrowCloseEl.textContent = "∨"; }
+  if (switchCloseEl) switchCloseEl.hidden = true; // v3.54.3：入口胶囊与箭头同批收（面板重开时 cloud 分支统一复显）
   if (popoverCloseEl) { popoverCloseEl.hidden = true; popoverCloseEl.replaceChildren(); }
 }
 
@@ -5744,10 +5777,12 @@ async function refreshComposerModePopup() {
     const resetBtn = document.querySelector("#think-reset");
     const groupRows = document.querySelector("#think-group-rows");
     // v3.49.0：群聊态模型快捷切换让位给逐成员挡位（modelEl 点击=展开成员堆叠）——
-    // 收起模型浮层+隐藏箭头+去除顶行可点态
+    // 收起模型浮层+隐藏箭头+去除顶行可点态（v3.54.3：「切换模型 ▾」胶囊同批隐藏）
     const arrowGroupEl = document.querySelector("#think-model-arrow");
     const popoverGroupEl = document.querySelector("#think-model-popover");
+    const switchGroupEl = document.querySelector("#think-model-switch");
     if (arrowGroupEl) arrowGroupEl.hidden = true;
+    if (switchGroupEl) switchGroupEl.hidden = true;
     if (popoverGroupEl) { popoverGroupEl.hidden = true; popoverGroupEl.replaceChildren(); }
     modelEl.classList.remove("think-selectable");
     thinkModelSwitcherOpen = false;
@@ -5848,6 +5883,12 @@ async function refreshComposerModePopup() {
     const toggle = () => setThinkModelSwitcher(!thinkModelSwitcherOpen);
     modelEl.addEventListener("click", toggle);
     document.querySelector("#think-model-arrow")?.addEventListener("click", (event) => {
+      event.stopPropagation();
+      toggle();
+    });
+    // v3.54.3（方案 A·用户拍板「入口显化」）：顶行新增显眼「切换模型 ▾」胶囊按钮——
+    // 长串顶行文案不像可点的死标签（真机实锤断点轮），显化按钮与顶行/箭头同链 toggle，零新链路
+    document.querySelector("#think-model-switch")?.addEventListener("click", (event) => {
       event.stopPropagation();
       toggle();
     });
@@ -5988,12 +6029,15 @@ async function refreshComposerModePopup() {
       modelEl.textContent = `cloud•${model || "未设置模型"}`; // 顶行先占位（模型域），挡位解出后重拼含英文标全串（composeThinkTop）
       // v3.54.2 思考按钮常显同步（挡位解出前的占位态=纯模型名）
       { const thinkBtnCloudEl = document.querySelector("#think-level-trigger"); if (thinkBtnCloudEl) thinkBtnCloudEl.textContent = composeThinkButton("cloud", model, currentModeId, choice); }
-      // v3.49.0 顶行可点=快捷切换模型（任务#4：云端模式仅此入口，群聊态在 buildSlider 前已 return）
+      // v3.49.0 顶行可点=快捷切换模型（任务#4：云端模式仅此入口，群聊态在 buildSlider 前已 return）；
+      // v3.54.3（方案 A）：「切换模型 ▾」胶囊入口同批显示（箭头/顶行/胶囊三件同链）
       const arrowEl = document.querySelector("#think-model-arrow");
+      const switchCloudEl = document.querySelector("#think-model-switch");
       const popoverEl = document.querySelector("#think-model-popover");
       bindThinkModelSwitcher(provider, model);
       if (arrowEl) { arrowEl.hidden = false; arrowEl.textContent = thinkModelSwitcherOpen ? "∧" : "∨"; }
-      else { /* 桥版兼容：无箭头元素时仅靠顶行文案点击 */ }
+      if (switchCloudEl) switchCloudEl.hidden = false;
+      // 桥版兼容：无箭头/胶囊元素时仅靠顶行文案点击（bindThinkModelSwitcher 内可点态不受影响）
       if (popoverEl && thinkModelSwitcherOpen) { popoverEl.hidden = false; renderThinkModelPopover(popoverEl, provider, model, snapshot); }
       if (!profile || !Array.isArray(profile.levels) || !profile.levels.length) {
         slider.disabled = true;
@@ -6025,9 +6069,12 @@ async function refreshComposerModePopup() {
       // SSH / 本机 claude 引擎：挡位=会话偏好（settings.thinkingChoices.ssh[工作模式]），
       // 未调整时用模式默认挡位（内置三模式 none/medium/none 继续生效）
       // v3.49.0：模型快捷切换仅云端模式（任务#4）——非云端收起浮层+隐藏箭头+去可点态
+      //（v3.54.3：「切换模型 ▾」胶囊同批隐藏）
       const arrowSshEl = document.querySelector("#think-model-arrow");
+      const switchSshEl = document.querySelector("#think-model-switch");
       const popoverSshEl = document.querySelector("#think-model-popover");
       if (arrowSshEl) arrowSshEl.hidden = true;
+      if (switchSshEl) switchSshEl.hidden = true;
       if (popoverSshEl) { popoverSshEl.hidden = true; popoverSshEl.replaceChildren(); }
       modelEl.classList.remove("think-selectable");
       modelEl.title = "工作模式";
@@ -6088,21 +6135,10 @@ async function refreshComposerModePopup() {
   await buildSlider();
 }
 
-// v3.24.1：常显思考徽标已移除（用户拍板「难看」）——挡位只进面板看；
-// composerModeTrigger 图标渲染权回归 updateModeDisplay（v3.24.0「populateSettings 双写互踩」修复语义不变）
-
-if (elements.composerModeTrigger) {
-  elements.composerModeTrigger.addEventListener("click", async (event) => {
-    event.stopPropagation();
-    composerModePopupOpen = !composerModePopupOpen;
-    if (composerModePopupOpen) {
-      // v3.54.2 三弹层互斥：开模式弹层时思考弹层同关
-      if (thinkLevelPopupOpen) { thinkLevelPopupOpen = false; const tp = document.querySelector("#think-level-popup"); if (tp) tp.hidden = true; }
-      await refreshComposerModePopup();
-    }
-    if (elements.composerModePopup) elements.composerModePopup.hidden = !composerModePopupOpen;
-  });
-}
+// v3.24.1：常显思考徽标已移除（用户拍板「难看」）——挡位只进面板看。
+// v3.54.3（用户令）：「⚡ 完全权限」按钮整块拆除（含此 click 绑定）。背景=用户令「完全权限这个
+// 按钮本身应不存在」：工作模式快捷按钮与「🛡 权限」菜单是功能重复的双胞胎（真机截图+v3.54.1 注释
+// 已记实锤），三档模式切换唯一入口收敛为「🛡 权限」菜单；点外关闭/互斥守卫链保留（elements 空转安全）
 
 // v3.45.5 拖滑条误关修复：关闭判定改看本次按击的起点（pointerdown）——
 // 拖滑条（含群聊逐成员挡位）时习惯把鼠标拖出面板边界再释放，合成 click 的 target
@@ -6743,16 +6779,8 @@ function updateModeDisplay(mode) {
   const triggerEl = document.querySelector("#mode-trigger");
   if (triggerEl) triggerEl.title = `${mode.name}：${mode.description}`;
   setToolModeAppearance(mode.skipPermissions);
-  // v3.24.0 修复保留：populateSettings 里 setToolModeAppearance(全局 skipPermissions) 不再覆盖图标，
-  // 图标渲染权仍独占于此处（双写互踩不复发）；v3.24.1 徽标移除后图标/标题回归本函数渲染
-  if (elements.composerModeTrigger) {
-    elements.composerModeTrigger.textContent = mode.icon;
-    // v3.51.0 胶囊文字：textContent 覆写面独占图标（v3.24.0 语义），HTML 内文字会被清掉；
-    // 改走 dataset + CSS ::after attr(data-label) 渲染模式名，与图标渲染权不冲突
-    elements.composerModeTrigger.dataset.label = mode.name;
-    elements.composerModeTrigger.title = `${mode.name}：${mode.description}`;
-    elements.composerModeTrigger.className = `composer-mode-trigger ${mode.skipPermissions ? "automatic" : "safe"}`;
-  }
+  // v3.24.0 修复退役：composerModeTrigger（工作模式快捷按钮）已随 v3.54.3 整块拆除，
+  // 图标/胶囊文字/配色覆写随 HTML 下线——图标渲染权唯一保留在上方 iconEl/nameEl（头部徽标）。
   // v3.54.1（用户令）：权限 trigger 文案固定「🛡 权限」（index.html 静态）不再随模式覆写图标与
   // 模式名——v3.54.0 的 textContent=mode.icon/dataset.label=mode.name 使其与 composerModeTrigger
   // 「⚡ 完全权限」撞成同款双胞胎（真机截图吐槽实锤）；档位配色 automatic/safe 保留作状态暗示。
@@ -7733,11 +7761,11 @@ function showMessageContextMenu(event, item, kind) {
     content.append(retryItem);
   }
 
-  // 定位菜单
+  // 定位菜单（v3.54.3：上下边界双向钳制——原先只钳右/底，窄窗气泡贴右/贴底时 y 无下限）
   menu.hidden = false;
   const menuRect = menu.getBoundingClientRect();
-  const x = Math.min(event.clientX, window.innerWidth - menuRect.width - 8);
-  const y = Math.min(event.clientY, window.innerHeight - menuRect.height - 8);
+  const x = Math.max(8, Math.min(event.clientX, window.innerWidth - menuRect.width - 8));
+  const y = Math.max(8, Math.min(event.clientY, window.innerHeight - menuRect.height - 8));
   menu.style.left = x + "px";
   menu.style.top = y + "px";
   activeContextMenu = menu;

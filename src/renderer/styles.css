@@ -519,24 +519,23 @@ header p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
    不用 grid-template-areas：显式 areas 会把 attachment-list 的 auto-placement 挤进胶囊行空格；
    改全显式 row/column 定位（attachment-list 保有 grid-column: 1 / -1 + 显式 row 1）。
    每件 grid 定位与 DOM 顺序解耦，「＋行首」因此可行。 */
-.composer { flex: 0 0 auto; margin-top: auto; display: grid; grid-template-columns: auto auto auto auto auto auto minmax(0, 1fr) auto; grid-template-rows: auto auto auto; align-items: center; gap: 5px 8px; border: 1px solid var(--border-input); background: var(--bg-composer); border-radius: 15px; padding: 8px 9px 8px 14px; box-shadow: var(--shadow-composer); position: relative; } /* v3.54.2：八列（行尾加思考程度常显按钮 c6=发送左侧，send 顺移 c8，弹性缓冲隔开思考钮与发送钮） */
+.composer { flex: 0 0 auto; margin-top: auto; display: grid; grid-template-columns: auto auto auto auto minmax(0, 1fr) auto auto; grid-template-rows: auto auto auto; align-items: center; gap: 5px 8px; border: 1px solid var(--border-input); background: var(--bg-composer); border-radius: 15px; padding: 8px 9px 8px 14px; box-shadow: var(--shadow-composer); position: relative; } /* v3.54.3：七列（删「⚡ 完全权限」工作模式按钮后少一件；c5 弹性缓冲、思考钮 c6 真贴发送键左侧=用户令，send 顺移 c7） */
 .composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px #b7824f55, var(--shadow-composer); }
 .composer.busy textarea { color: var(--text-tertiary); }
 .attachment-list { grid-row: 1; grid-column: 1 / -1; display: flex; gap: 7px; flex-wrap: wrap; padding: 2px 0 4px; }
 /* v3.51.0 三行定位声明区（每件显式 row+column；v3.51.3 用户令「发送钮挪入胶囊行但左右侧不变」——
    prompt 输入框升全宽跨 col1-6（原 col5 弹性列并入），send 移 row3 最右端 col6（胶囊四件仍左段 col1-4，
    col5 弹性空隙隔开=左右侧形态不变，发送大圆钮 36px 略高于 32px 胶囊=居中对齐视觉锚点） */
-.composer .prompt-wrap { grid-row: 2; grid-column: 1 / 9; } /* v3.54.2：跨全宽随八列扩展 */
-.composer #send { grid-row: 3; grid-column: 8; } /* v3.54.2：最右端 c8（思考钮 c6 落发送左侧） */
+.composer .prompt-wrap { grid-row: 2; grid-column: 1 / 8; } /* v3.54.3：跨全宽随七列收缩 */
+.composer #send { grid-row: 3; grid-column: 7; } /* v3.54.3：最右端 c7（思考钮 c6 紧贴发送键左侧，仅隔一 gap） */
 .composer #attach { grid-row: 3; grid-column: 1; }
 /* v3.54.1（用户令）：权限按钮落上传键（＋）右边第一区（显式格位根治 r1 空置 auto-placement
    悬浮缺陷=[hidden] 全局兜底使 attachment-list 隐藏时第一行无占位者，新件漏显式声明即被塞入 r1c1）；
-   听说/技能/工作模式顺移右一列。v3.54.2：思考程度按钮落 c6（用户令：发送按钮左侧），send 顺移 c8。 */
+   听说/技能顺移右一列。v3.54.3：工作模式按钮删除（c5 原位归弹性缓冲），思考钮 c6=真贴发送键左侧。 */
 .composer #permission-selector { grid-row: 3; grid-column: 2; }
 .composer #voice { grid-row: 3; grid-column: 3; }
 .composer #skill-selector { grid-row: 3; grid-column: 4; }
-.composer #composer-mode-selector { grid-row: 3; grid-column: 5; }
-.composer #think-level-selector { grid-row: 3; grid-column: 6; } /* v3.54.2（用户令）：思考程度=发送按钮左侧 */
+.composer #think-level-selector { grid-row: 3; grid-column: 6; } /* v3.54.3（用户令）：思考程度=真贴发送键左侧（c5 弹性隔开技能与思考钮） */
 /* v3.54.2 思考程度常显按钮（去胶囊边=无边框纯文字，区别于胶囊行药丸形态——用户令「去胶囊边」）：
    文案=当前模型-思考挡（GLM 5.3-low）由 composeThinkButton 常显同步 */
 .composer #think-level-trigger { height: 32px; border: 0; border-radius: 16px; background: none; padding: 0 4px; color: var(--text-secondary); font-size: 12.5px; font-weight: 600; letter-spacing: .2px; white-space: nowrap; cursor: pointer; transition: color .15s; }
@@ -546,10 +545,8 @@ header p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .attachment-chip button { color: var(--text-secondary); background: transparent; border: 0; font-size: 16px; line-height: 1; padding: 0; }
 textarea { flex: 1; max-height: 180px; resize: none; border: 0; outline: 0; background: transparent; color: var(--text-primary); line-height: 1.5; padding: 8px 0; }
 textarea::placeholder { color: var(--text-muted); }
-.send-button, .attach-button, .composer-mode-trigger { border: 0; border-radius: 10px; height: 34px; min-width: 34px; }
-.composer-mode-trigger { color: var(--text-tertiary); background: var(--bg-active); font-size: 16px; line-height: 1; cursor: pointer; transition: background .15s, color .15s; }
-.composer-mode-trigger.automatic { color: #efb86f; background: #413322; }
-.composer-mode-trigger.safe { color: #6db3f2; background: #1a2a3a; }
+/* v3.54.3：.composer-mode-trigger 系列三行样式随「⚡ 完全权限」按钮删除下线（复合选择器同步去除） */
+.send-button, .attach-button { border: 0; border-radius: 10px; height: 34px; min-width: 34px; }
 /* v3.51.2 窄窗适配修复（用户装机实锤「弹层到 60% 处→应用边缘就消失」）：v3.51.0 重排把
    selector 容器挪到胶囊行左段（col3/col4≈窗左 270~360px），弹层 460px 定宽 right:0 向左展开
    → 左缘负值出窗，被 .main/html/body 的 overflow:hidden 链硬裁（600px 窗宽时 360/600 恰=60%）。
@@ -574,11 +571,10 @@ textarea::placeholder { color: var(--text-muted); }
    ③ 🛡 文字走 data-label + ::after attr() 渲染——renderer updateModeDisplay 保有
    textContent 图标渲染权独占（v3.24.0 修复语义），按钮内 HTML 文字会被覆写清掉，
    attr() 取属性不受影响；data-label 未填充时 content 空串=优雅降级为纯图标。 */
-.composer #voice, .composer #skill-trigger, .composer-mode-trigger { height: 32px; padding: 0 12px; border-radius: 16px; }
+.composer #voice, .composer #skill-trigger { height: 32px; padding: 0 12px; border-radius: 16px; } /* v3.54.3：composer-mode-trigger 随按钮删除移出复合选择器 */
 .composer #attach { height: 34px; border-radius: 17px; }
 .composer #skill-trigger { font-size: 13px; min-width: 0; white-space: nowrap; } /* v3.54.2（用户令「技能按钮爆了」）：禁换行根治文字竖排爆行——稍窄窗下拉长成短胶囊横排 */
-.composer-mode-trigger { display: inline-flex; align-items: center; gap: 5px; font-size: 15px; }
-.composer-mode-trigger::after { content: attr(data-label); font-size: 12px; font-weight: 600; letter-spacing: .3px; white-space: nowrap; }
+/* v3.54.3：.composer-mode-trigger 本体+::after(attr(data-label)) 两行删除（按钮已下线） */
 /* ── v3.36.0 输入栏「听说」语音转文字（录音→云端转录→文字插入输入框），录音态红色脉动 ── */
 .voice-button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 36px; padding: 0 11px; border-radius: 10px; background: var(--bg-hover); color: var(--text-secondary); font-size: 12.5px; font-weight: 600; line-height: 1; white-space: nowrap; transition: background .15s, color .15s, opacity .15s; }
 .voice-button:hover { background: var(--bg-active); color: var(--text-primary); }
@@ -769,7 +765,7 @@ textarea { resize: vertical; min-height: 60px; }
 
 @media (max-width: 760px) { .titlebar-identity { flex-basis: 150px; } .menu-trigger { padding: 0 6px; } .sidebar { display: none; } .main { width: 100%; padding: 18px 18px 8px; } }
 /* v3.51.2 极窄窗兜底：胶囊行 col1-4 为 auto 轨（=min-content 不可压缩），≤480px 时藏 🛡 胶囊文字降图标态收宽度（⚡/🛡/🌿 icon 仍可见；data-label 内容由 renderer 持续写入不受影响，拉宽后文字自愈回归）；🧩 钮 padding 收紧（「技能」为 HTML 静态字，CSS 藏不了）。 */
-@media (max-width: 480px) { .composer-mode-trigger::after { display: none; } .composer #skill-trigger { padding: 0 9px; } }
+@media (max-width: 480px) { .composer #skill-trigger { padding: 0 9px; } } /* v3.54.3：::after 隐藏项随按钮删除移除 */
 
 /* ── 外观设置弹窗 ── */
 .appearance-body { display: flex; flex-direction: column; gap: 18px; padding: 20px 23px 23px; }
@@ -1113,6 +1109,10 @@ textarea { resize: vertical; min-height: 60px; }
 .think-model.think-selectable:hover { color: var(--accent, #4f8ef7); }
 .think-model-arrow { flex: 0 0 auto; padding: 2px 7px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); font-size: 12px; line-height: 1.4; cursor: pointer; transition: all .12s; }
 .think-model-arrow:hover { background: var(--bg-input); color: var(--accent, #4f8ef7); }
+/* v3.54.3（方案 A·用户拍板）：「切换模型 ▾」显眼入口胶囊——长串顶行文案不像按钮（真机实锤断点轮
+   吐槽），描边胶囊化与纯文字顶行视觉分层；序在 ∨ 箭头前（顶行右段=切换模型 ∨ ↻ 三件）；仅云端单聊显示 */
+.think-model-switch { flex: 0 0 auto; margin: 4px 2px 0 auto; padding: 2px 10px; border: 1px solid var(--border-popover); border-radius: 999px; background: var(--bg-input); color: var(--text-secondary); font-size: 11.5px; font-weight: 600; letter-spacing: .3px; line-height: 1.6; white-space: nowrap; cursor: pointer; transition: background .12s, color .12s, border-color .12s; }
+.think-model-switch:hover { background: var(--bg-active); color: var(--text-primary); border-color: var(--accent, #4f8ef7); }
 /* v3.49.0 模型快捷选择浮层（仅云端单聊态显示）：分「视觉 / 文本」两组，组内按官方 /models 返回序排 */
 .think-model-popover { margin: 2px 0 8px; border: 1px solid var(--border-popover); border-radius: 9px; background: var(--bg-mode-dropdown); padding: 6px; max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
 .think-model-group-label { font-size: 10.5px; color: var(--text-tertiary); letter-spacing: .4px; padding: 2px 4px; position: sticky; top: -6px; background: var(--bg-mode-dropdown); z-index: 1; }

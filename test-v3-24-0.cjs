@@ -529,12 +529,11 @@ async function runIconFixTests() {
     assert.ok(!/setToolModeAppearance\(/.test(body), "populateSettings 里不应再有全局开关覆盖调用（注释命中不算）");
   });
 
-  await test("E2 updateModeDisplay 独占图标渲染（v3.24.1 徽标移除后 icon/title 回归，双写修复保留）", () => {
+  await test("E2 updateModeDisplay 图标渲染权（v3.24.1 回归 → v3.54.3 工作模式按钮拆除后退役：覆写唯留头部徽标）", () => {
     const body = rendererSrc.slice(rendererSrc.indexOf("function updateModeDisplay"), rendererSrc.indexOf('const modeEditDialog = document.querySelector("#mode-edit-dialog")'));
-    assert.ok(body.includes("composerModeTrigger.textContent = mode.icon"), "图标渲染权应回归 updateModeDisplay（v3.24.1）");
-    assert.ok(body.includes("composerModeTrigger.title ="), "模式名/描述 title 应回归");
+    assert.ok(!body.includes("elements.composerModeTrigger"), "v3.54.3：工作模式按钮覆写段应已随拆除退役（iconEl 头部徽标独占图标渲染）");
+    assert.ok(body.includes("triggerEl.title = `${mode.name}：${mode.description}`;") || body.includes("mode.name}：${mode.description"), "头部模式名/描述 title 仍应由 updateModeDisplay 渲染");
     assert.ok(!body.includes("refreshThinkingBadge()"), "徽标刷新调用应已移除");
-    assert.ok(body.includes("composer-mode-trigger ${mode.skipPermissions ? \"automatic\" : \"safe\"}"), "按钮类名仍应随模式");
   });
 
   await test("E3 常显思考徽标整体移除（v3.24.1 用户拍板：🧠 徽标难看不常显，挡位只进面板）", () => {

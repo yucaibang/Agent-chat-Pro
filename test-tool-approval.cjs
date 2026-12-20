@@ -243,16 +243,18 @@ check("styles.css：菜单/审批卡/警告弹窗样式", () => {
     assert.ok(stylesSrc.includes(anchor), anchor);
   }
 });
-check("v3.54.1 权限按钮落位+去双胞胎（悬浮缺陷修复轮：真机截图吐槽实锤）", () => {
+check("v3.54.1 权限按钮落位+去双胞胎（悬浮缺陷修复轮）；v3.54.3 滚更：「⚡ 完全权限」工作模式按钮拆除=双胞胎终解", () => {
   // 格位根治：[hidden] 全局兜底使 attachment-list 隐藏时 r1 无占位者→v3.54.0 漏显式声明的新件被
-  // auto-placement 塞进 r1c1=悬浮在输入框上方；显式落格=上传键右边（用户令），听说/技能/工作模式顺移右
+  // auto-placement 塞进 r1c1=悬浮在输入框上方；显式落格=上传键右边（用户令）。v3.54.3：工作模式
+  // 按钮拆除（c5 声明下线），听说/技能列位不变、思考钮 c6/send c7
   for (const anchor of [
     ".composer #permission-selector { grid-row: 3; grid-column: 2; }",
     ".composer #voice { grid-row: 3; grid-column: 3; }",
     ".composer #skill-selector { grid-row: 3; grid-column: 4; }",
-    ".composer #composer-mode-selector { grid-row: 3; grid-column: 5; }",
     "width: 34px; border-radius: 50%" // 上传键胶囊→正圆（用户令）
   ]) assert.ok(stylesSrc.includes(anchor), anchor);
+  assert.ok(!stylesSrc.includes(".composer #composer-mode-selector"), "v3.54.3：工作模式按钮列位声明应拆除");
+  assert.ok(!indexSrc.includes('id="composer-mode-trigger"'), "v3.54.3：工作模式按钮应整车下线（与权限按钮的双胞胎终解）");
   assert.ok(indexSrc.includes(">🛡 权限</button>"), "权限按钮固定文案「🛡 权限」静态在册");
   assert.ok(!rendererSrc.includes("permTriggerEl.textContent = mode.icon"), "双胞胎根除：权限按钮不再被覆写为模式图标");
   assert.ok(!rendererSrc.includes("permTriggerEl.dataset.label = mode.name"), "双胞胎根除：权限按钮不再被覆写为模式名胶囊");
@@ -276,9 +278,9 @@ check("用户拍板三条记忆文案在选项集", () => {
   assert.ok(approvalSrc.includes("是的，以后不再提示此类删除命令的审批。"));
   assert.ok(approvalSrc.includes("是的，后续不再提醒这类命令。"));
 });
-check("版本锚 ≥3.54.2（思考常显按钮返工+技能爆行修复轮）+ badge 同步", () => {
+check("版本锚 ≥3.54.3（跟随+入口显化+拆除+右键全域 轮）+ badge 同步", () => {
   assert.ok(semverGe(pkg.version, "3.54.2"));
-  assert.ok(readme.includes("version-3.54.2-blue") || semverGe(pkg.version, "3.55.0"));
+  assert.ok(readme.includes("version-3.54.3-blue") || semverGe(pkg.version, "3.55.0"));
 });
 
 console.log("【七】executeToolCall 闸集成（async check 集中执行）");
