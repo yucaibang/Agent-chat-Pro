@@ -539,6 +539,11 @@ header p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* v3.54.2 思考程度常显按钮（去胶囊边=无边框纯文字，区别于胶囊行药丸形态——用户令「去胶囊边」）：
    文案=当前模型-思考挡（GLM 5.3-low）由 composeThinkButton 常显同步 */
 .composer #think-level-trigger { height: 32px; border: 0; border-radius: 16px; background: none; padding: 0 4px; color: var(--text-secondary); font-size: 12.5px; font-weight: 600; letter-spacing: .2px; white-space: nowrap; cursor: pointer; transition: color .15s; }
+/* v3.54.4（用户令「技能按钮爆文字」+长模型名挤压换防）：挤压吸收权从技能钮移到思考钮+c5 弹性列——
+   技能钮去 v3.54.2 的 min-width:0（恢复 min-content 文字保护永不再缩）；思考钮接手省略（超长
+   模型名如 kimi 3.1 Pro-xhigh 窄窗下 ellipsis 截尾部，弹层顶行仍可看全名） */
+.composer #think-level-selector { min-width: 0; }
+.composer #think-level-trigger { min-width: 0; max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
 .composer #think-level-trigger:hover { color: var(--text-primary); }
 .attachment-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; color: var(--text-secondary); background: var(--bg-attachment-chip); border: 1px solid var(--border-attachment); border-radius: 7px; padding: 5px 7px 5px 9px; font-size: 12px; }
 .attachment-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -573,7 +578,7 @@ textarea::placeholder { color: var(--text-muted); }
    attr() 取属性不受影响；data-label 未填充时 content 空串=优雅降级为纯图标。 */
 .composer #voice, .composer #skill-trigger { height: 32px; padding: 0 12px; border-radius: 16px; } /* v3.54.3：composer-mode-trigger 随按钮删除移出复合选择器 */
 .composer #attach { height: 34px; border-radius: 17px; }
-.composer #skill-trigger { font-size: 13px; min-width: 0; white-space: nowrap; } /* v3.54.2（用户令「技能按钮爆了」）：禁换行根治文字竖排爆行——稍窄窗下拉长成短胶囊横排 */
+.composer #skill-trigger { font-size: 13px; white-space: nowrap; } /* v3.54.2 禁换行根治文字竖排爆行；v3.54.4 撤 min-width:0（挤压换防：该钮恢复 min-content 保护，压缩改由思考钮 ellipsis+弹性列吸收——长模型名态技能钮被压成「技...」实锤） */
 /* v3.54.3：.composer-mode-trigger 本体+::after(attr(data-label)) 两行删除（按钮已下线） */
 /* ── v3.36.0 输入栏「听说」语音转文字（录音→云端转录→文字插入输入框），录音态红色脉动 ── */
 .voice-button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 36px; padding: 0 11px; border-radius: 10px; background: var(--bg-hover); color: var(--text-secondary); font-size: 12.5px; font-weight: 600; line-height: 1; white-space: nowrap; transition: background .15s, color .15s, opacity .15s; }

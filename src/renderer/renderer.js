@@ -5426,12 +5426,23 @@ const THINK_LEVEL_EN = { eco: "eco", off: "", low: "low", medium: "middle", high
 // v3.54.2（用户令 2026-12-19 返工「『模型名-思考程度』是按钮常显，而不是弹窗里面」）：
 // v3.54.1 误把该格式写进弹层顶行+群成员行（=「万物皆可强绑 GLM 5.3-low」缺陷）——顶行与群成员行
 // 恢复原形态（v3.25.1 连接•模型 英标体系），该格式**只**保留在思考程度常显按钮上（composeThinkButton）。
+// v3.54.4（用户令 2026-12-20 装机复验「kimi 3.1 Pro→kimi 3.1 尾档词被吃」）：数字段之后的截断规则
+// 补档位词白名单——pro/plus/ultra/max/mini/air/lite/nano/turbo/chat/thinking 保留（kimi-3.1-pro →
+// Kimi 3.1 Pro、gpt-5.4-mini → GPT 5.4 Mini）；未列词（flash/fast 等速度载体词+首遇即断后续段）
+// 维持 v3.54.1 丢弃语义（glm-5.3-flash:cloud → GLM 5.3、grok-4-fast → GROK 4、glm-4.7-flash → GLM 4.7）。
+const THINK_NAME_TAIL_KEEP = new Set(["pro", "plus", "ultra", "max", "mini", "air", "lite", "nano", "turbo", "chat", "thinking"]);
 const formatThinkModelName = (raw) => {
   const s = String(raw || "").trim();
   if (!s) return "";
   const segments = s.split(/[-_\s:]+/).filter(Boolean);
   const lastNumberIdx = segments.reduce((acc, seg, i) => (/\d/.test(seg) ? i : acc), -1);
   const kept = lastNumberIdx >= 0 ? segments.slice(0, lastNumberIdx + 1) : segments;
+  if (lastNumberIdx >= 0) {
+    for (let i = lastNumberIdx + 1; i < segments.length; i++) {
+      if (THINK_NAME_TAIL_KEEP.has(segments[i].toLowerCase())) kept.push(segments[i]);
+      else break; // 未列词（载体尾巴）→ 首遇即断，维持 v3.54.1 截断语义
+    }
+  }
   const renderSeg = (seg) => {
     const idx = seg.search(/\d/);
     if (idx < 0) return seg.toUpperCase(); // 纯字母段 → 全大写
@@ -5441,6 +5452,36 @@ const formatThinkModelName = (raw) => {
     return head + numMatch[0] + tail;
   };
   return kept.map(renderSeg).join(" ");
+};
+// v3.54.4（用户令 2026-12-20 装机复验「在选择权限时思考程度也会被篡改——换权限从'爱因斯坦'变'流口水的傻子'」）：
+// SSH/本机挡位统一键化——v3.24.1 按「工作模式」分档存（ssh.regular / ssh.eco / ssh.automatic 各一档 +
+// 模式默认挡 regular=medium / eco=none / automatic=none 回退），切权限=换键=解出另一档 → 挡位随权限跳
+// （renderer 按钮链与主进程执行链 mode-params.applyThinkingChoice 同构实锤）。改为统一键 ssh.default
+// （会话级常量，与权限彻底解耦）；读侧兼容链 default → [modeKey] → regular（旧偏好不丢，拖过滑条即
+// 永久单键化），启动链跑一次 normalizeSshThinkingChoices 迁移清旧键。
+const readSshThinkingLevel = (thinkingChoices, modeKey, modeDefault) => {
+  const ssh = (thinkingChoices || {}).ssh || {};
+  const value = String(ssh.default ?? ssh[modeKey] ?? ssh.regular ?? "").trim();
+  if (["eco", "high", "medium", "low", "none"].includes(value)) return value;
+  return ["eco", "high", "low", "none"].includes(modeDefault) ? modeDefault : "medium";
+};
+const normalizeSshThinkingChoices = async () => {
+  try {
+    const snapshot = await window.agentChatPro.loadSettings();
+    const raw = (snapshot.thinkingChoices || {}).ssh || {};
+    const legacyKeys = ["regular", "eco", "automatic"];
+    const isLevel = (value) => ["eco", "high", "medium", "low", "none"].includes(value);
+    const hasDefault = isLevel(String(raw.default || "").trim());
+    const hasLegacy = legacyKeys.some((key) => isLevel(String(raw[key] || "").trim()));
+    if (!hasDefault && !hasLegacy) return; // 空表不写（防启动盲写）
+    if (hasDefault && !hasLegacy) return;  // 已单键化幂等跳过
+    const next = { ...raw };
+    for (const key of legacyKeys) delete next[key];
+    next.default = hasDefault
+      ? String(raw.default).trim()
+      : (String(raw.regular || "").trim() || String(raw.eco || "").trim() || String(raw.automatic || "").trim());
+    await window.agentChatPro.saveSettings({ ...snapshot, thinkingChoices: { ...(snapshot.thinkingChoices || {}), ssh: next } });
+  } catch { /* 迁移失败静默（读侧兼容链兜底，不炸启动） */ }
 };
 const composeThinkTop = (conn, model, modeId, levelId) => {
   const connLabel = conn === "cloud" ? "cloud" : conn === "local" ? "local" : "ssh";
@@ -5480,9 +5521,8 @@ const requestThinkButtonSync = async () => {
       const modesRaw = window._cachedModes && window._cachedModes.length ? window._cachedModes : await window.agentChatPro.listModes();
       const mode = (Array.isArray(modesRaw) ? modesRaw : []).find((m) => m.id === currentModeId);
       const modeKey = currentModeId || "regular";
-      const sshChoice = String((((snapshot.thinkingChoices || {}).ssh || {})[modeKey]) || "").trim();
-      const modeLevel = (mode && ["eco", "high", "low", "none"].includes(mode.thinkingLevel)) ? mode.thinkingLevel : "medium";
-      const levelValue = ["eco", "high", "medium", "low", "none"].includes(sshChoice) ? sshChoice : modeLevel;
+      // v3.54.4 统一键：ssh.default → ssh[modeKey] → ssh.regular 兼容链（切权限不再跳挡）
+      const levelValue = readSshThinkingLevel(snapshot.thinkingChoices, modeKey, mode && mode.thinkingLevel);
       const levelId = THINK_CLAUDE_LEVEL_REVERSE[levelValue] || "medium";
       const modeModel = thinkModeModelText(mode);
       button = composeThinkButton(currentConnectionMode, modeModel || (thinkModelCache ? thinkModelCache.model : "") || "", modeKey, levelId);
@@ -5530,12 +5570,11 @@ async function refreshComposerModePopup() {
         const cloudChoices = { ...((snapshot.thinkingChoices || {}).cloud || {}), [`${provider}/${model}`]: choiceId };
         await window.agentChatPro.saveSettings({ ...snapshot, thinkingChoices: { ...(snapshot.thinkingChoices || {}), cloud: cloudChoices } });
       } else {
-        // v3.24.1：SSH/本机挡位=会话偏好，存 settings.thinkingChoices.ssh[工作模式]（与云端 cloud[provider/model] 同构）。
-        // 不再写模式定义——内置模式守卫拒改导致 v3.24.0 装机报「内置模式不可修改」（真机截图实锤）；
-        // 执行链 resolveMode 读偏好覆盖模式默认挡位（内置三模式 none/medium/none 默认继续生效）。
+        // v3.24.1：SSH/本机挡位=会话偏好（不写模式定义——内置守卫拒改，v3.24.0 报「内置模式不可修改」实锤）。
+        // v3.54.4：存键从「工作模式分档」（ssh.regular/eco/automatic，切权限换挡=装机复验实锤）改统一键
+        // ssh.default——挡位为会话级常量与权限解耦；主进程执行链（mode-params.applyThinkingChoice）同链。
         const snapshot = await window.agentChatPro.loadSettings();
-        const modeKey = currentModeId || "regular";
-        const sshChoices = { ...((snapshot.thinkingChoices || {}).ssh || {}), [modeKey]: THINK_CLAUDE_LEVEL_IDS[choiceId] || "none" };
+        const sshChoices = { ...((snapshot.thinkingChoices || {}).ssh || {}), default: THINK_CLAUDE_LEVEL_IDS[choiceId] || "none" };
         await window.agentChatPro.saveSettings({ ...snapshot, thinkingChoices: { ...(snapshot.thinkingChoices || {}), ssh: sshChoices } });
       }
       await refreshComposerModePopup();
@@ -5561,7 +5600,9 @@ async function refreshComposerModePopup() {
         thinkingChoices.cloud = cloud;
       } else {
         const ssh = { ...((thinkingChoices || {}).ssh || {}) };
-        delete ssh[currentModeId || "regular"];
+        // v3.54.4：统一键 ssh.default + 旧三键（regular/eco/automatic 分档残留）一并清（回模式默认挡）
+        delete ssh.default;
+        for (const key of Object.keys(ssh)) if (["regular", "eco", "automatic"].includes(key)) delete ssh[key];
         thinkingChoices.ssh = ssh;
       }
       await window.agentChatPro.saveSettings({ ...snapshot, thinkingChoices });
@@ -6086,8 +6127,8 @@ async function refreshComposerModePopup() {
       const engineClaude = currentConnectionMode === "ssh" || (currentConnectionMode === "local" && currentLocalEngine === "claude");
       const modeLevel = (mode && ["eco", "high", "low", "none"].includes(mode.thinkingLevel)) ? mode.thinkingLevel : "medium";
       const modeKey = currentModeId || "regular";
-      const sshChoice = String((((snapshot.thinkingChoices || {}).ssh || {})[modeKey]) || "").trim();
-      const levelValue = ["eco", "high", "medium", "low", "none"].includes(sshChoice) ? sshChoice : modeLevel;
+      // v3.54.4 统一键：ssh.default → ssh[modeKey] → ssh.regular 兼容链（切权限不再跳挡）
+      const levelValue = readSshThinkingLevel(snapshot.thinkingChoices, modeKey, modeLevel);
       const levelId = THINK_CLAUDE_LEVEL_REVERSE[levelValue] || "medium";
       // v3.25.1 顶行重写（用户令）：（连接模式）•（模型 工作模式英标 思考挡英标）——ssh•GLM 5.3 flash auto 形态；
       // v3.24.3 模型渐显机制保留（模式显式配置优先 thinkModeModelText 去[后缀]，否则后台拉生效模型重拼）
@@ -6120,7 +6161,9 @@ async function refreshComposerModePopup() {
       renderSliderTheme(slider, levels);
       renderTrackMarks(ticksRow, levelsRow, levels, Number(slider.value));
       const active = levels[Number(slider.value)] || levels[0];
-      renderMeta(active, Boolean(sshChoice));
+      // v3.54.4 统一键：重置钮记忆判定改「ssh 对象任一键非空」（default 统一键+旧分档残留都算）
+      const sshLevels = (snapshot.thinkingChoices || {}).ssh || {};
+      renderMeta(active, Object.keys(sshLevels).some((key) => String(sshLevels[key] || "").trim()));
       slider.oninput = () => { renderSliderTheme(slider, levels); syncMarkActive(ticksRow, levelsRow, Number(slider.value)); modelEl.textContent = stampTop(modeModel || (thinkModelCache && thinkModelCache.model) || "", levels[Number(slider.value)].id); syncThinkButtonSsh(modeModel || (thinkModelCache && thinkModelCache.model) || "", levels[Number(slider.value)].id); };
       slider.onchange = () => { applyChoice(levels[Number(slider.value)].id); maybeShowThinkEgg(levels, Number(slider.value)); };
     }
@@ -7573,6 +7616,8 @@ window.agentChatPro.getBrandConfig().then(config => {
 (async () => {
   setMaximized(await window.agentChatPro.isWindowMaximized());
   const settings = await window.agentChatPro.loadSettings();
+  // v3.54.4：SSH 挡位统一键一次性迁移（旧 [regular/eco/automatic] 分档 → ssh.default，幂等静默）
+  await normalizeSshThinkingChoices();
   populateSettings(settings);
   // 阉割版 Bridge Edition：门控应用（隐藏本机模式/设备联动等，放行桥设置卡）——必须在 loadConversation 之前
   await applyEdition();
@@ -7674,6 +7719,23 @@ document.querySelector("#about-reopen-onboarding")?.addEventListener("click", ()
 
 let activeContextMenu = null;
 
+// v3.54.4（用户令装机复验「右键弹窗点其他任意区域关不掉，必须点选项才关」）：点外关闭双保险——
+// ①pointerdown capture 主链：滚动条拖动/文本拖选/mousedown 起手等场景 click 事件根本不发生，
+//   老链只挂 click 的实锤漏洞就在这；②click capture 兜底（键盘激活/合成 click 等无 pointerdown 场景）。
+// 菜单内部点击不关（closest 守卫），选项 handler 各自显式 closeContextMenu，行为与原链一致。
+const closeMessageContextMenuOnOuterPointer = (event) => {
+  const menu = document.querySelector("#context-menu");
+  if (!menu || menu.hidden) return;
+  if (event.target?.closest?.("#context-menu")) return; // 菜单内=选项交互
+  closeContextMenu();
+};
+const closeMessageContextMenuOnOuterClick = (event) => {
+  const menu = document.querySelector("#context-menu");
+  if (!menu || menu.hidden) return;
+  if (event.target?.closest?.("#context-menu")) return;
+  closeContextMenu();
+};
+
 function showMessageContextMenu(event, item, kind) {
   event.preventDefault();
   closeContextMenu();
@@ -7770,8 +7832,11 @@ function showMessageContextMenu(event, item, kind) {
   menu.style.top = y + "px";
   activeContextMenu = menu;
 
-  // 点击其他地方关闭
-  setTimeout(() => document.addEventListener("click", closeContextMenu, true));
+  // 点击其他地方关闭（v3.54.4：pointerdown capture 主链+click capture 兜底双保险，见上方常量注释）
+  setTimeout(() => {
+    document.addEventListener("pointerdown", closeMessageContextMenuOnOuterPointer, true);
+    document.addEventListener("click", closeMessageContextMenuOnOuterClick, true);
+  });
 }
 
 function createContextMenuItem(icon, label, handler, isDanger = false) {
@@ -7792,7 +7857,9 @@ function createContextMenuSeparator() {
 function closeContextMenu() {
   const menu = document.querySelector("#context-menu");
   if (menu) menu.hidden = true;
-  document.removeEventListener("click", closeContextMenu, true);
+  // v3.54.4：双保险链随菜单关闭双除（防止菜单已关监听常驻）
+  document.removeEventListener("pointerdown", closeMessageContextMenuOnOuterPointer, true);
+  document.removeEventListener("click", closeMessageContextMenuOnOuterClick, true);
   activeContextMenu = null;
 }
 

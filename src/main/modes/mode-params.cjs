@@ -135,7 +135,10 @@ function buildBridgeStartWithMode(modeId, prompt, sessionId, config) {
  */
 function applyThinkingChoice(mode, modeId, thinkingChoices) {
   if (!mode) return mode;
-  const choice = String((thinkingChoices?.ssh || {})[modeId] || "").trim();
+  // v3.54.4（装机复验「换权限思考挡位被篡改」实锤）：统一键 ssh.default（会话级常量，与工作模式/权限
+  // 解耦）→ 旧键 ssh[modeId] → ssh.regular 兼容链——renderer 侧 readSshThinkingLevel 同语义。
+  const sshChoices = thinkingChoices?.ssh || {};
+  const choice = String(sshChoices.default ?? sshChoices[modeId] ?? sshChoices.regular ?? "").trim();
   if (THINKING_LEVEL_VALUES.includes(choice)) return { ...mode, thinkingLevel: choice };
   return mode;
 }

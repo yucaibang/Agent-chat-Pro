@@ -278,9 +278,9 @@ check("用户拍板三条记忆文案在选项集", () => {
   assert.ok(approvalSrc.includes("是的，以后不再提示此类删除命令的审批。"));
   assert.ok(approvalSrc.includes("是的，后续不再提醒这类命令。"));
 });
-check("版本锚 ≥3.54.3（跟随+入口显化+拆除+右键全域 轮）+ badge 同步", () => {
+check("版本锚 ≥3.54.3（跟随+入口显化+拆除+右键全域 轮）+ badge 随当前版本动态同步（v3.54.4 起）", () => {
   assert.ok(semverGe(pkg.version, "3.54.2"));
-  assert.ok(readme.includes("version-3.54.3-blue") || semverGe(pkg.version, "3.55.0"));
+  assert.ok(readme.includes(`version-${pkg.version}-blue`), `README 版本徽章应=${pkg.version}`);
 });
 
 console.log("【七】executeToolCall 闸集成（async check 集中执行）");

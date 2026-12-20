@@ -579,17 +579,19 @@ async function runV3241Tests() {
     assert.ok(/applyThinkingChoice[,\s}]/.test(modeParamsSrc.slice(modeParamsSrc.indexOf("module.exports"))), "module.exports 导出 applyThinkingChoice");
   });
 
-  await test("V3 renderer：SSH/本机挡位改存偏好层（thinkingChoices.ssh[工作模式]），不再写模式定义", () => {
+  await test("V3 renderer：SSH/本机挡位改存偏好层（v3.54.4 统一键 ssh.default，与权限解耦），不再写模式定义", () => {
     assert.ok(rendererSrc.includes("ssh: sshChoices }"), "applyChoice SSH/本机分支落 thinkingChoices.ssh");
-    assert.ok(rendererSrc.includes('[modeKey]: THINK_CLAUDE_LEVEL_IDS[choiceId] || "none"'), "按工作模式记忆挡位（off→none 同域落盘）");
+    // v3.54.4：挡位=会话级常量，键从工作模式分档改统一键 ssh.default（切权限不再跳挡——装机复验实锤）；
+    // 读侧 default→[modeKey]→regular 兼容链（旧偏好不丢），主进程 mode-params.applyThinkingChoice 同链
+    assert.ok(rendererSrc.includes('default: THINK_CLAUDE_LEVEL_IDS[choiceId] || "none"'), "统一键 ssh.default 记忆挡位（off→none 同域落盘）");
     assert.ok(!rendererSrc.includes("await window.agentChatPro.updateMode(mode.isBuiltIn ? mode.id : mode.id"), "旧路径（updateMode 传模式定义+三元死代码）应清除");
     assert.ok(rendererSrc.includes('THINK_CLAUDE_LEVEL_REVERSE = { eco: "eco", none: "off"'), "落库值域→UI 挡位 id 反向映射在册（v3.24.2 值域含 eco）");
-    assert.ok(rendererSrc.includes('const levelValue = ["eco", "high", "medium", "low", "none"].includes(sshChoice) ? sshChoice : modeLevel;'), "面板读取：偏好高于模式默认挡位（v3.24.2 值域含 eco）");
+    assert.ok(rendererSrc.includes("readSshThinkingLevel(snapshot.thinkingChoices"), "面板读取：统一解挡 helper（default → [modeKey] → regular 兼容链，v3.54.4）");
   });
 
   await test("V4 renderer：↻ 重置（清偏好回默认挡位）+ 挡位名视觉焦点接线", () => {
     assert.ok(rendererSrc.includes("const resetChoice = async () => {"), "重置处理器");
-    assert.ok(rendererSrc.includes("delete ssh[currentModeId || \"regular\"];") && rendererSrc.includes("delete cloud[`${provider}/${model}`];"), "双模式重置清除偏好键");
+    assert.ok(rendererSrc.includes("delete ssh.default;") && rendererSrc.includes('["regular", "eco", "automatic"].includes(key)') && rendererSrc.includes("delete cloud[`${provider}/${model}`];"), "双模式重置清除偏好键（v3.54.4：统一键 default+旧分档残留一并清）");
     assert.ok(rendererSrc.includes('resetBtn.hidden = !hasMemory'), "有偏好记忆时才显示重置钮");
     assert.ok(rendererSrc.includes('meta.innerHTML = "";'), "v3.25.1 简洁化（用户令）：「当前挡位」行删除——挡位名由下方 active 文案+顶行英文标承担，容器保留；重置钮逻辑保留");
   });

@@ -173,14 +173,16 @@ check("renderer：showMessageContextMenu 主链保留（复制/编辑/引用/删
 
 console.log("── ⑥ 版本烙点 ──");
 
-check("package.json：version=3.54.3", () => {
-  assert.strictEqual(pkg.version, "3.54.3", "package.json 版本应为 3.54.3");
+check("package.json：version ≥3.54.3（v3.54.4 起向后兼容）", () => {
+  const semverGe = (v, base) => v[0] > base[0] || (v[0] === base[0] && (v[1] > base[1] || (v[1] === base[1] && v[2] >= base[2])));
+  const parts = String(pkg.version).split(".").map(Number);
+  assert.ok(semverGe(parts, [3, 54, 3]), `package.json 版本应 ≥ 3.54.3（现 ${pkg.version}）`);
 });
 
-check("README：徽章 version 3.54.3 + tests 85 files", () => {
+check("README：徽章随当前版本动态同步（v3.54.4 起 badge 动态锚）", () => {
   const readme = read("README.md");
-  assert.ok(readme.includes("tests-85%20files%20green"), "README 徽章 85 件应更新");
-  assert.ok(readme.includes("version-3.54.3"), "README 版本徽章应更新");
+  assert.ok(readme.includes(`version-${pkg.version}-blue`), `README 版本徽章应=${pkg.version}`);
+  assert.ok(readme.includes("tests-86%20files%20green"), "README 徽章 86 件应更新");
 });
 
 // 收尾
