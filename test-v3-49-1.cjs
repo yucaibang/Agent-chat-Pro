@@ -96,7 +96,7 @@ async function runBehaviorTests() {
     assert.ok(mainSrc.includes("let savedBaseUrlForCustom = \"\";"), "custom 兜底地址变量在册（v3.49.1 修复）");
     assert.ok(mainSrc.includes('if (String(savedConfig.provider || "") === "custom") savedBaseUrlForCustom = String(savedConfig.baseURL || "").trim();'), "仅 custom 服务商兜底已存地址");
     assert.ok(mainSrc.includes("baseUrl: String(payload.baseUrl || \"\").trim() || savedBaseUrlForCustom"), "merged.baseUrl 兜底链在册（payload 优先→已存地址兜底）");
-    assert.ok(mainSrc.includes("apiKey: String(payload.apiKey || \"\").trim() || savedApiKey"), "apiKey 兜底链不变（v3.21.0 行为保留）");
+    assert.ok(mainSrc.includes('apiKey: String(payload.apiKey || "").trim() || (payload.provider === "officialAuto" ? officialAutoKey : savedApiKey)'), "apiKey 兜底链保留（v3.21.0 行为不变；v3.55.0 officialAuto 分流独立密钥）");
     assert.ok(mainSrc.includes("const savedConfig = getCloudAiConfig();"), "已存配置读取在册");
     assert.ok(mainSrc.includes("v3.49.1 自查修复（快捷切换模型浮层 custom 死胡同）"), "修复注记在册");
   });

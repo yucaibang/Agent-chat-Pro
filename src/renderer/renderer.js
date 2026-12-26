@@ -137,6 +137,9 @@ function settingsFromForm() {
     cloudAiBaseUrl: document.querySelector("#cloud-base-url")?.value || (config?.baseUrl || ""),
     cloudAiApiKey: document.querySelector("#cloud-api-key")?.value || "",
     clearCloudAiApiKey: !document.querySelector("#cloud-api-key")?.value && hasCloudApiKey,
+    // v3.55.0「官方自动」：独立密钥（留空不修改语义与云端密钥同款）+ 旗舰模型手填
+    officialAutoApiKey: document.querySelector("#cloud-official-key")?.value || "",
+    officialAutoModel: document.querySelector("#cloud-official-model")?.value || "",
     // 云端模式工具执行（v3.14.0 云办公一期）
     cloudToolsEnabled: document.querySelector("#cloud-tools-enabled")?.checked || false,
     cloudRunCommandEnabled: document.querySelector("#cloud-run-command-enabled")?.checked || false,
@@ -209,6 +212,17 @@ function populateSettings(settings) {
     cloudApiKey.placeholder = hasCloudApiKey ? "已安全保存密钥；留空不会修改" : "在此粘贴你的 API 密钥";
     document.querySelector("#toggle-cloud-key").textContent = "显示";
   }
+  // v3.55.0「官方自动」：key 不回显只报在场态（与云端密钥同款保密语义）；模型手填值回填
+  const officialKeyInput = document.querySelector("#cloud-official-key");
+  if (officialKeyInput) {
+    const hasOfficialKey = Boolean(settings.officialAuto?.hasApiKey);
+    officialKeyInput.value = "";
+    officialKeyInput.type = "password";
+    officialKeyInput.placeholder = hasOfficialKey ? "已安全保存密钥；留空不会修改" : "在此粘贴官方自动专属 API 密钥";
+    document.querySelector("#toggle-cloud-official-key").textContent = "显示";
+  }
+  const officialModelInput = document.querySelector("#cloud-official-model");
+  if (officialModelInput) officialModelInput.value = String(settings.officialAuto?.model || "");
   // 从扁平字段回填
   const provider = settings.cloudAiProvider || "zhipu";
   const baseURL = settings.cloudAiBaseUrl || "";
@@ -4470,6 +4484,23 @@ const CLOUD_PROVIDERS = {
 
 // v3.21.0：切服务商重建模型下拉，支持恢复已存档模型（savedModel 不在清单里时追加选中项，杜绝回填漂移）；
 // custom 走模型名手填框；豆包无拉取端点故隐藏「🔄 拉取」按钮。
+
+// ── v3.55.0「官方自动」：云端模式跨厂商模型选项 ──
+// sentinel 值由程序注入（非用户自由文本，与主进程 official-auto.cjs 对齐）；任意服务商的
+// 模型下拉/快捷浮层置顶常显。选中后 channel 覆写由主进程 resolveOfficialAuto 承担。
+const OFFICIAL_AUTO_SENTINEL = "__official_auto__";
+const OFFICIAL_AUTO_LABEL = "官方自动（OpenAI 旗舰）";
+const officialAutoDisplayName = (model) => {
+  const raw = String(model || "");
+  return raw === OFFICIAL_AUTO_SENTINEL ? OFFICIAL_AUTO_LABEL : raw;
+};
+/** 官方自动 option 工厂（DOM API 渲染——铁律 v3.40.0：外部清单不进 innerHTML） */
+const buildOfficialAutoOption = () => {
+  const option = document.createElement("option");
+  option.value = OFFICIAL_AUTO_SENTINEL;
+  option.textContent = OFFICIAL_AUTO_LABEL;
+  return option;
+};
 function applyCloudProviderChange(savedModel) {
   const provider = document.querySelector("#cloud-provider").value;
   const modelSelect = document.querySelector("#cloud-model");
@@ -4482,7 +4513,9 @@ function applyCloudProviderChange(savedModel) {
   if (!config) return;
   // 更新模型下拉
   // v3.40.0（atomcode 审计#4）：模型名/值一律 DOM API 渲染——模型名是不可信外部数据（custom 中转站可返回任意值），模板串入 innerHTML 存在 HTML/事件属性注入面
-  modelSelect.replaceChildren(...config.models.map((entry) => {
+  // v3.55.0「官方自动」：跨厂商置顶常显（切换服务商不丢此选项）
+  const officialOption = buildOfficialAutoOption();
+  modelSelect.replaceChildren(officialOption, ...config.models.map((entry) => {
     const option = document.createElement("option");
     option.value = String(entry.value ?? "");
     option.textContent = String(entry.label ?? entry.value ?? "");
@@ -4490,7 +4523,9 @@ function applyCloudProviderChange(savedModel) {
   }));
   // 已存档模型保底：清单里有就选中；没有（例如服务商刚退役该款）就追加一条标注存档的 option 选中，保存时不漂移
   if (savedModel) {
-    if (config.models.some((m) => m.value === savedModel)) {
+    if (savedModel === OFFICIAL_AUTO_SENTINEL) {
+      modelSelect.value = OFFICIAL_AUTO_SENTINEL; // v3.55.0：置顶官方 option 已在场，直接选中（不进存档追加分支）
+    } else if (config.models.some((m) => m.value === savedModel)) {
       modelSelect.value = savedModel;
     } else if (savedModel !== "custom") {
       const archived = document.createElement("option");
@@ -4561,13 +4596,14 @@ document.querySelector("#cloud-fetch-models")?.addEventListener("click", async (
     } else {
       const modelSelect = document.querySelector("#cloud-model");
       const current = modelSelect?.value || "";
-      modelSelect.replaceChildren(...result.models.map((m) => {
+      // v3.55.0「官方自动」：拉取刷新重建后仍置顶常显，原选中官方自动不漂移
+      modelSelect.replaceChildren(buildOfficialAutoOption(), ...result.models.map((m) => {
         const option = document.createElement("option");
         option.value = String(m.value ?? "");
         option.textContent = String(m.label ?? m.value ?? "");
         return option;
       }));
-      if (current && result.models.some((m) => m.value === current)) modelSelect.value = current;
+      if (current === OFFICIAL_AUTO_SENTINEL || (current && result.models.some((m) => m.value === current))) modelSelect.value = current;
       resultEl.textContent = `✅ 已拉取 ${result.count} 个该密钥可用的模型`;
     }
   } catch (error) {
@@ -4588,6 +4624,14 @@ document.querySelector("#toggle-cloud-key")?.addEventListener("click", () => {
   const visible = input.type === "text";
   input.type = visible ? "password" : "text";
   document.querySelector("#toggle-cloud-key").textContent = visible ? "显示" : "隐藏";
+  input.focus();
+});
+// v3.55.0「官方自动」密钥显示/隐藏切换（与云端密钥同款交互）
+document.querySelector("#toggle-cloud-official-key")?.addEventListener("click", () => {
+  const input = document.querySelector("#cloud-official-key");
+  const visible = input.type === "text";
+  input.type = visible ? "password" : "text";
+  document.querySelector("#toggle-cloud-official-key").textContent = visible ? "显示" : "隐藏";
   input.focus();
 });
 
@@ -5487,7 +5531,8 @@ const composeThinkTop = (conn, model, modeId, levelId) => {
   const connLabel = conn === "cloud" ? "cloud" : conn === "local" ? "local" : "ssh";
   const modeEn = WORK_MODE_EN[modeId] || ""; // 自定义模式无英标：省略，模型名原样
   const levelEn = THINK_LEVEL_EN[levelId] ?? "";
-  const tail = [String(model || "").trim(), modeEn, levelEn].filter(Boolean).join(" ");
+  // v3.55.0「官方自动」：sentinel 值转友好显示名（顶行/气泡/通知面统一）
+  const tail = [officialAutoDisplayName(model), modeEn, levelEn].filter(Boolean).join(" ");
   return `${connLabel}•${tail || "未设置模型"}`;
 };
 // v3.54.2 思考程度常显按钮文案（用户例 GLM 5.3-low，位置=发送按钮左侧、去胶囊边）：模型名按
@@ -5495,7 +5540,8 @@ const composeThinkTop = (conn, model, modeId, levelId) => {
 // 「未设置模型」。conn/modeId 入参保留（调用点闭包与守门锚形态统一），不出文案。
 const composeThinkButton = (conn, model, modeId, levelId) => {
   const levelEn = THINK_LEVEL_EN[levelId] ?? "";
-  const name = formatThinkModelName(model);
+  // v3.55.0「官方自动」：sentinel 先转显示名再走模型名转写（防 sentinel 原文露出）
+  const name = formatThinkModelName(officialAutoDisplayName(model));
   if (!name) return "未设置模型";
   return levelEn ? `${name}-${levelEn}` : name;
 };
@@ -5956,6 +6002,30 @@ async function refreshComposerModePopup() {
       usedFallback = true;
     }
     popoverEl.replaceChildren();
+    // v3.55.0「官方自动」：任意厂商置顶常显（含拉取失败/custom 早退分支——「官方自动」不依赖具体厂商清单）。
+    // sentinel 值程序常量非外部输入，DOM API 渲染与铁律 v3.40.0 同款；点击链复用既有 saveSettings→同步设置页
+    const officialItem = document.createElement("div");
+    officialItem.className = "think-model-item";
+    if (String(currentModel) === OFFICIAL_AUTO_SENTINEL) officialItem.classList.add("active");
+    const officialName = document.createElement("span");
+    officialName.className = "think-model-item-name";
+    officialName.textContent = OFFICIAL_AUTO_LABEL;
+    officialItem.append(officialName);
+    officialItem.addEventListener("click", async () => {
+      try {
+        const fresh = await window.agentChatPro.loadSettings();
+        await window.agentChatPro.saveSettings({ ...fresh, cloudAiModel: OFFICIAL_AUTO_SENTINEL });
+        const modelSelect = document.querySelector("#cloud-model");
+        if (modelSelect) {
+          let option = Array.from(modelSelect.options).find((o) => o.value === OFFICIAL_AUTO_SENTINEL);
+          if (!option) { option = buildOfficialAutoOption(); modelSelect.append(option); }
+          modelSelect.value = OFFICIAL_AUTO_SENTINEL;
+        }
+        setThinkModelSwitcher(false);
+        await refreshComposerModePopup();
+      } catch (error) { setConnection("模型切换失败：" + (error?.message || error), "error"); }
+    });
+    popoverEl.append(officialItem);
     if (!models) {
       const fail = document.createElement("div");
       fail.className = "think-model-note";
@@ -6067,7 +6137,7 @@ async function refreshComposerModePopup() {
       const choice = String(((snapshot.thinkingChoices || {}).cloud || {})[`${provider}/${model}`] || "");
       let profile = null;
       try { profile = (await window.agentChatPro.getThinkingProfile({ provider, model })).profile; } catch {}
-      modelEl.textContent = `cloud•${model || "未设置模型"}`; // 顶行先占位（模型域），挡位解出后重拼含英文标全串（composeThinkTop）
+      modelEl.textContent = `cloud•${officialAutoDisplayName(model) || "未设置模型"}`; // 顶行先占位（模型域），挡位解出后重拼含英文标全串（composeThinkTop）；v3.55.0 sentinel 转显示名
       // v3.54.2 思考按钮常显同步（挡位解出前的占位态=纯模型名）
       { const thinkBtnCloudEl = document.querySelector("#think-level-trigger"); if (thinkBtnCloudEl) thinkBtnCloudEl.textContent = composeThinkButton("cloud", model, currentModeId, choice); }
       // v3.49.0 顶行可点=快捷切换模型（任务#4：云端模式仅此入口，群聊态在 buildSlider 前已 return）；

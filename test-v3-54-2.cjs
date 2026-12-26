@@ -92,7 +92,7 @@ check("renderer：composeThinkButton 定义+formatThinkModelName 消费+「-挡�
   const block = renderer.slice(anchor).match(/[\s\S]*?\n};/);
   if (!block) throw new Error("composeThinkButton 函数体截取失败");
   const body = block[0];
-  assert.ok(body.includes("formatThinkModelName(model)"), "按钮文案应按 formatThinkModelName 转写模型名（GLM 5.3 形态）");
+  assert.ok(body.includes("formatThinkModelName(officialAutoDisplayName(model))"), "按钮文案应按 formatThinkModelName 转写模型名（GLM 5.3 形态；v3.55.0 sentinel 先转显示名再转写）");
   assert.ok(body.includes("`${name}-${levelEn}`"), "挡位英文标应以 - 连接（用户例 GLM 5.3-low）");
   assert.ok(body.includes('"未设置模型"'), "空模型域应回落「未设置模型」占位");
   assert.ok(!body.includes("WORK_MODE_EN") && !body.includes("connLabel"), "按钮文案不携带连接前缀与工作模式英标");
@@ -117,7 +117,7 @@ check("renderer：顶行 composeThinkTop 恢复连接•模型 英标形态（v3
   const body = block[0];
   assert.ok(body.includes("connLabel"), "顶行应回接连接前缀（cloud•/ssh•/local•）");
   assert.ok(body.includes("WORK_MODE_EN[modeId]"), "顶行应回接工作模式英文标");
-  assert.ok(body.includes("[String(model || \"\").trim(), modeEn, levelEn].filter(Boolean).join(\" \")"), "顶行三段信息量恢复（模型 工作模式英标 思考挡英标）");
+  assert.ok(body.includes("[officialAutoDisplayName(model), modeEn, levelEn].filter(Boolean).join(\" \")"), "顶行三段信息量恢复（模型 工作模式英标 思考挡英标；v3.55.0 sentinel 转显示名后同构）");
 });
 
 check("renderer：群成员行回归原串（不转写）", () => {

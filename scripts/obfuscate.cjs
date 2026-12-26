@@ -61,6 +61,7 @@ const OBFUSCATE_FILES = {
     "main/device-control.cjs",
     "main/logger.cjs",
     "main/markdown.cjs",
+    "main/official-auto.cjs",   // v3.55.0「官方自动」跨厂商旗舰通道解析点——新主进程模块必登记（防 release 缺件）
     "main/network/transport-base.cjs",
     "main/network/ssh-direct.cjs",
     "main/network/frp-tunnel.cjs",

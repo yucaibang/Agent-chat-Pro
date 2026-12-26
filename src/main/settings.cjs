@@ -515,6 +515,11 @@ function getSettings() {
     cloudAiApiKey: "",
     cloudAiModel: raw.cloudAiModel || "glm-4-flash",
     cloudAiBaseUrl: raw.cloudAiBaseUrl || "",
+    // v3.55.0「官方自动」渲染层面（key 不回显只报在场态；model 回填）
+    officialAuto: {
+      hasApiKey: Boolean(raw.officialAutoApiKeyEncrypted),
+      model: String(raw.officialAutoModel || "").trim()
+    },
     // 云端模式工具执行（v3.14.0 云办公一期）
     cloudToolsEnabled: Boolean(raw.cloudToolsEnabled),
     cloudRunCommandEnabled: Boolean(raw.cloudRunCommandEnabled),
@@ -649,6 +654,14 @@ function getCloudAiConfig() {
     // v3.52.0 web_search key 型源（getCloudAiConfig 面透传给工具上下文）
     searchKey: String(raw.cloudSearchKey || "").trim(),
     searchProvider: (["auto", "bocha", "serper"].includes(raw.cloudSearchProvider) ? raw.cloudSearchProvider : "auto"),
+    // v3.55.0「官方自动」：跨厂商 OpenAI 旗舰通道（sentinel 模型选项的专属密钥/模型面，
+    // 密钥加密存储与云端口径同款；resolveOfficialAuto 消费）
+    officialAuto: {
+      apiKey: raw.officialAutoApiKeyEncrypted
+        ? decryptStoredString(raw.officialAutoApiKeyEncrypted, "官方自动密钥")
+        : "",
+      model: String(raw.officialAutoModel || "").trim()
+    },
     // v3.53.0 知识库（knowledge_search：embed 服务 / 模型 / 文档目录，main.cjs 侧默认兜底；cloudConfig 面同透传——单聊桥链/工具链同一消费点）
     knowledgeEmbedUrl: String(raw.knowledgeEmbedUrl || "").trim(),
     knowledgeEmbedModel: String(raw.knowledgeEmbedModel || "").trim(),
@@ -750,6 +763,9 @@ function saveSettings(input) {
     cloudAiMaxTokens: input.cloudAiMaxTokens || previous.cloudAiMaxTokens || 4096,
     cloudAiApiKeyEncrypted: previous.cloudAiApiKeyEncrypted || "",
     cloudAiApiKey: "",
+    // v3.55.0「官方自动」白名单透传：模型显式传（含清空）才接管——旧客户端保存不重置
+    officialAutoModel: typeof input.officialAutoModel === "string" ? input.officialAutoModel.trim() : (previous.officialAutoModel || ""),
+    officialAutoApiKeyEncrypted: previous.officialAutoApiKeyEncrypted || "",
     // 代理设置
     proxyEnabled: Boolean(input.proxyEnabled),
     proxyType: input.proxyType === "socks5" ? "socks5" : "http",
@@ -800,6 +816,11 @@ function saveSettings(input) {
     if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows 系统加密不可用，无法安全保存云端 AI 密钥。");
     next.cloudAiApiKeyEncrypted = safeStorage.encryptString(input.cloudAiApiKey).toString("base64");
     next.cloudAiApiKey = "";
+  }
+  // v3.55.0「官方自动」密钥加密存储（与云端密钥同款 safeStorage 链；留空不修改）
+  if (typeof input.officialAutoApiKey === "string" && input.officialAutoApiKey.length > 0) {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows 系统加密不可用，无法安全保存官方自动密钥。");
+    next.officialAutoApiKeyEncrypted = safeStorage.encryptString(input.officialAutoApiKey).toString("base64");
   }
   // 代理密码加密存储
   if (input.clearProxyPassword) {

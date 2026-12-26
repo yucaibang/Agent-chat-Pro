@@ -19,7 +19,9 @@ const PULL_ENDPOINTS = {
   gemini: { url: "https://generativelanguage.googleapis.com/v1beta/openai/models", auth: "bearer" },
   anthropic: { url: "https://api.anthropic.com/v1/models", auth: "anthropic" },
   xai: { url: "https://api.x.ai/v1/models", auth: "bearer" },
-  siliconflow: { url: "https://api.siliconflow.cn/v1/models", auth: "bearer" }
+  siliconflow: { url: "https://api.siliconflow.cn/v1/models", auth: "bearer" },
+  // v3.55.0「官方自动」：跨厂商旗舰通道（OpenAI 官方端点+独立密钥面），快捷浮层/设置页可拉旗舰清单
+  officialAuto: { url: "https://api.openai.com/v1/models", auth: "bearer" }
 };
 
 const DOUBAO_UNSUPPORTED_REASON =

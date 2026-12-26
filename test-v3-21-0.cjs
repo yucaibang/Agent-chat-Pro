@@ -125,9 +125,10 @@ async function main() {
     assert.ok(result.reason.includes("先填写 API 密钥"), `实际: ${result.reason}`);
   });
 
-  await test("A9. 端点表：8 家全配齐（豆包不在表），anthropic 用 x-api-key + version", () => {
+  await test("A9. 端点表：9 家全配齐（v3.55.0 官方自动通道入表；豆包不在表），anthropic 用 x-api-key + version", () => {
     assert.deepStrictEqual(Object.keys(cloudModels.PULL_ENDPOINTS).sort(),
-      ["anthropic", "deepseek", "gemini", "kimi", "openai", "siliconflow", "xai", "zhipu"]);
+      ["anthropic", "deepseek", "gemini", "kimi", "officialAuto", "openai", "siliconflow", "xai", "zhipu"]);
+    assert.strictEqual(cloudModels.PULL_ENDPOINTS.officialAuto.url, "https://api.openai.com/v1/models");
     assert.ok(cloudModels.PULL_ENDPOINTS.deepseek.url.endsWith("/models"));
     assert.strictEqual(cloudModels.PULL_ENDPOINTS.kimi.url, "https://api.moonshot.cn/v1/models");
     assert.strictEqual(cloudModels.PULL_ENDPOINTS.anthropic.auth, "anthropic");

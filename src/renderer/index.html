@@ -376,6 +376,17 @@
             </div>
             <span class="field-hint" id="cloud-fetch-result"></span>
           </label>
+          <!-- v3.55.0「官方自动」：跨厂商旗舰通道（云端模型下拉恒显「官方自动」选项，任意服务商下可用） -->
+          <label>🇺🇸 官方自动（OpenAI 旗舰通道）密钥
+            <div class="password-row">
+              <input id="cloud-official-key" type="password" placeholder="官方自动专属密钥；留空不修改" autocomplete="new-password" />
+              <button type="button" id="toggle-cloud-official-key" class="password-toggle">显示</button>
+            </div>
+            <span class="field-hint">在下方任意模型下拉选「官方自动」即走 OpenAI 官方旗舰通道。密钥独立加密存储，不与各服务商密钥共用。</span>
+          </label>
+          <label>官方自动模型 ID
+            <input id="cloud-official-model" placeholder="默认 gpt-5.4-mini（可填任意官方旗舰，如 gpt-5.4-pro）" />
+          </label>
           <div id="cloud-custom-fields" hidden>
             <label>API 地址<input id="cloud-base-url" placeholder="https://open.bigmodel.cn/api/paas/v4/" /></label>
             <span class="field-hint">OpenAI 兼容的 chat/completions 端点地址。</span>

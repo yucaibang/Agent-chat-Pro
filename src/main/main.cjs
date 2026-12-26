@@ -80,6 +80,8 @@ const { runN2nDoctor, runN2nDeploy } = require("./network/n2n-doctor.cjs");
 const { sendCloudChat, buildMessages, verifyCloudConnection, testProxyConnectivity, accumulateUsage, isTruncatedStopReason } = require("./cloud-chat.cjs");
 // v3.21.0 云端「拉取模型列表」：官方 GET /models 实时拉取该密钥可用的全部模型
 const { fetchProviderModels } = require("./cloud-models.cjs");
+// v3.55.0「官方自动」：云端模式跨厂商模型选项（sentinel → OpenAI 官方旗舰通道覆写）
+const { OFFICIAL_AUTO_SENTINEL, resolveOfficialAuto } = require("./official-auto.cjs");
 // v3.36.0 输入栏「听说」：麦克风采好的 WAV 转发云端转录端点（复用已保存云配置，零新增配置）
 const { transcribeAudio, asrInfoFor } = require("./voice-transcribe.cjs");
 const { executeToolCall, toolDefinitions, MAX_TOOL_ROUNDS } = require("./cloud-tools.cjs");
@@ -694,16 +696,19 @@ app.whenReady().then(async () => {
   ipcMain.handle("cloud:fetch-models", async (_event, payload = {}) => {
     let savedApiKey = "";
     let savedBaseUrlForCustom = "";
+    let officialAutoKey = "";
     try {
       const savedConfig = getCloudAiConfig();
       savedApiKey = String(savedConfig.apiKey || "");
       if (String(savedConfig.provider || "") === "custom") savedBaseUrlForCustom = String(savedConfig.baseURL || "").trim();
+      // v3.55.0「官方自动」：快捷浮层以 provider:"officialAuto" 拉旗舰清单时兜底独立密钥
+      officialAutoKey = String(savedConfig.officialAuto?.apiKey || "");
     } catch {
       savedApiKey = "";
     }
     const merged = {
       ...payload,
-      apiKey: String(payload.apiKey || "").trim() || savedApiKey,
+      apiKey: String(payload.apiKey || "").trim() || (payload.provider === "officialAuto" ? officialAutoKey : savedApiKey),
       baseUrl: String(payload.baseUrl || "").trim() || savedBaseUrlForCustom,
     };
     const result = await fetchProviderModels(merged);
@@ -1661,20 +1666,27 @@ app.whenReady().then(async () => {
         onToolEvent: emitToolCard,
         onLog: writeLog
       };
+      // v3.55.0「官方自动」：sentinel 模型 → 通道覆写为 OpenAI 官方旗舰（密钥/模型走 officialAuto 面，
+      // 代理沿用用户已存代理设置）；密钥未配置时 resolveOfficialAuto 抛中文错 → chat:send catch 链展示。
+      let sendCloudConfig = cloudConfig;
+      if (String(cloudConfig.model || "") === OFFICIAL_AUTO_SENTINEL) {
+        sendCloudConfig = { ...cloudConfig, ...resolveOfficialAuto(cloudConfig, cloudConfig.officialAuto) };
+      }
       // v3.24.0：思考挡位选择（settings.thinkingChoices 按「provider/model」记忆；未选择=不注入=服务商默认）
-      const thinkingChoice = String(((settings.thinkingChoices || {}).cloud || {})[`${cloudConfig.provider}/${cloudConfig.model}`] || "").trim();
-      const thinkingContext = { provider: cloudConfig.provider, model: cloudConfig.model || "", choice: thinkingChoice };
+      // v3.55.0：挡位记忆挂覆写后真实通道（官方自动时=openai/旗舰模型域，与既有 openai 服务商共用记忆）
+      const thinkingChoice = String(((settings.thinkingChoices || {}).cloud || {})[`${sendCloudConfig.provider}/${sendCloudConfig.model}`] || "").trim();
+      const thinkingContext = { provider: sendCloudConfig.provider, model: sendCloudConfig.model || "", choice: thinkingChoice };
       const requestOnce = (messages) => sendCloudChat({
-        apiKey: cloudConfig.apiKey,
-        baseURL: cloudConfig.baseURL,
-        model: cloudConfig.model || "glm-4-flash",
+        apiKey: sendCloudConfig.apiKey,
+        baseURL: sendCloudConfig.baseURL,
+        model: sendCloudConfig.model || "glm-4-flash",
         // v3.24.9：输出上限 tokens 三级链（模式覆盖 → 服务商配置 → 设置中心高级设置；旧版末级硬编码 4096——
         // 免费档服务商按此截断且旧版不检查 stopReason，正是「干活干到一半无提示就沉默」的主因之一）
         maxTokens: modeConfig?.maxTokens || cloudConfig.maxTokens
           || Number(cloudConfig.advancedEffective?.cloud?.maxTokens) || 8192,
         temperature: modeConfig?.hallucinationControl === "strict" ? 0.3 : modeConfig?.hallucinationControl === "creative" ? 0.9 : undefined,
-        provider: cloudConfig.provider,
-        proxy: cloudConfig.proxy,
+        provider: sendCloudConfig.provider,
+        proxy: sendCloudConfig.proxy,
         tools: cloudTools,
         thinking: thinkingContext,
       }, messages, cloudCallbacks);
