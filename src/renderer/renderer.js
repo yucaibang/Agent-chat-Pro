@@ -6206,6 +6206,8 @@ if (document.querySelector("#think-level-trigger")) {
     thinkLevelPopupOpen = !thinkLevelPopupOpen;
     if (thinkLevelPopupOpen) {
       if (composerModePopupOpen) { composerModePopupOpen = false; if (elements.composerModePopup) elements.composerModePopup.hidden = true; } // 面板互斥（同 6180 技能互斥语义）
+      closeSkillPopup(); // v3.54.5 互斥补全：开思考关技能（原先只关模式，与技能/权限可双开）
+      closePermissionPopup(); // v3.54.5 互斥补全：开思考关权限
       await refreshComposerModePopup();
     }
     const popup = document.querySelector("#think-level-popup");
@@ -6348,6 +6350,7 @@ if (document.querySelector("#skill-trigger")) {
       if (composerModePopupOpen) { composerModePopupOpen = false; if (elements.composerModePopup) elements.composerModePopup.hidden = true; } // 两面板互斥
       // v3.54.2：思考弹层同入互斥体系（三弹层互斥=模式/思考/技能）
       if (thinkLevelPopupOpen) { thinkLevelPopupOpen = false; const tp = document.querySelector("#think-level-popup"); if (tp) tp.hidden = true; }
+      closePermissionPopup(); // v3.54.5 互斥补全：开技能关权限（四弹层互斥到齐）
       await renderSkillPanel();
     }
     const popup = document.querySelector("#skill-popup");
@@ -6986,7 +6989,13 @@ if (permTrigger) {
     event.stopPropagation();
     permissionPopupOpen = !permissionPopupOpen;
     const popup = document.querySelector("#permission-popup");
-    if (permissionPopupOpen) await renderPermissionMenu();
+    if (permissionPopupOpen) {
+      // v3.54.5 互斥补全：开权限关模式/思考/技能（原先三弹层体系漏权限位，双向可双开）
+      if (composerModePopupOpen) { composerModePopupOpen = false; if (elements.composerModePopup) elements.composerModePopup.hidden = true; }
+      if (thinkLevelPopupOpen) { thinkLevelPopupOpen = false; const tp = document.querySelector("#think-level-popup"); if (tp) tp.hidden = true; }
+      closeSkillPopup(); // v3.54.5 互斥补全
+      await renderPermissionMenu();
+    }
     if (popup) popup.hidden = !permissionPopupOpen;
   });
 }
@@ -7050,7 +7059,7 @@ function answerApproval(option) {
 const approvalKeysHandler = (event) => {
   if (!approvalCurrent) return;
   const tag = (event.target && event.target.tagName) || "";
-  if (tag === "INPUT" || tag === "TEXTAREA") return; // 输入框打字不被审批键抢焦点
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "BUTTON") return; // 输入框打字/按钮焦点不被审批键抢（焦点在按钮时 Enter 走原生激活，防同击键双答）
   const key = event.key;
   const count = (approvalCurrent.options || []).length;
   if (key === "ArrowUp" || key === "w" || key === "W") {

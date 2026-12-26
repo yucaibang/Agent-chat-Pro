@@ -43,7 +43,7 @@ const DELETE_TOKENS = new Set([
   // Windows cmd 删除（del/erase/rd/rdel 等）
   "del", "erase", "rd", "rmdir", "format", "cipher", "vssadmin", "bdehdcfg", "robocopy-mirror-hazard"
 ]);
-/** PowerShell Remove-Item 别名族（在带 -recurse/-force 或任意删除语义下整体按 delete 级对待） */
+/** PowerShell Remove-Item 别名族（v3.54.5 补判：首词命中即按 delete 级——无旗标单文件删除同样送审，宁可误拦不可漏拦） */
 const DELETE_POWERSHELL_TOKENS = new Set(["remove-item", "ri", "del", "erase", "rd", "rm", "rm-dir", "remove-wmobject"]);
 /** 系统修改类首词（注册表/服务/引导/账户/系统目录写入） */
 const SYSTEM_TOKENS = new Set([
@@ -56,7 +56,7 @@ const SYSTEM_TOKENS = new Set([
   "restart-service", "stop-service", "disable-computerrestore", "enable-computerrestore",
   "set-itemproperty", "new-itemproperty", "remove-itemproperty", "new-service", "register-scheduledtask", "unregister-scheduledtask"
 ]);
-/** PowerShell 注册表/服务相关（cmdlet 形态在整段正则里判） */
+/** 高危指令词表（提权/混淆远程执行/权限放开/磁盘底层写；v3.54.5 起首词接线生效——修复「定义未接线」死代码缺陷） */
 const DANGEROUS_TOKENS = new Set([
   // 提权
   "sudo", "su", "doas", "runas", "psexec", "gsudo", "elevate",
@@ -98,7 +98,7 @@ function classifyCommand(command) {
     const head = segHeads[0] || "";
     // ── delete 级 ──
     if (DELETE_TOKENS.has(head)) hit("delete", "永久删除类命令", head);
-    else if (DELETE_POWERSHELL_TOKENS.has(head) && (seg.includes("-recurse") || seg.includes("-force") || seg.includes("-confirm:"))) hit("delete", "永久删除类命令", head);
+    else if (DELETE_POWERSHELL_TOKENS.has(head)) hit("delete", "永久删除类命令", head); // v3.54.5 补判：无旗标单文件删除也送审（rm/del 同权）
     else if (head === "rm" || head === "del") hit("delete", "永久删除类命令", head);
     else if (/^dd\b/.test(head) && /of=\/dev\/|of=c:\\|of=\/disk|of=\\\.\\physicaldrive/.test(seg)) hit("delete", "永久删除类命令", head);
     else if (head === "vssadmin" && seg.includes("delete")) hit("delete", "永久删除类命令", head);
@@ -109,8 +109,10 @@ function classifyCommand(command) {
     else if (SYSTEM_TOKENS.has(head)) hit("system", "修改系统文件/设置类命令", head);
     else if (PS_REGISTRY_WRITE_RE.test(seg)) hit("system", "修改系统文件/设置类命令", head);
     else if (head === "wmic" && /(delete|terminate|call\s+win32_process)/.test(seg)) hit("system", "修改系统文件/设置类命令", head);
-    else if (seg.includes("-recurse") && (head === "remove-item" || head === "ri")) hit("delete", "永久删除类命令", head);
-    // PowerShell cmdlet 别名 rm/del 对目录递归删除在上面已盖
+    // ── dangerous 级（v3.54.5 词表接线：DANGEROUS_TOKENS 首词命中即高危——提权族/混淆远程执行族/
+    //    rundll32/regsvr32/certutil/bitsadmin 等；icacls/attrib 在 SYSTEM_TOKENS 更早已按 system 命中，
+    //    dd 在 of= 特征命中时更早已按 delete 命中，两表交叉取更早更重的判定）──
+    else if (DANGEROUS_TOKENS.has(head)) hit("dangerous", "高危指令（远程执行/提权类）", head);
   }
   // 系统路径写入 / 远程执行（首词不管是谁，整段扫描）
   if (!found) {
