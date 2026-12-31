@@ -133,7 +133,10 @@ async function runAnchorTests() {
     assert.ok(rendererSrc.includes('buildGroup("视觉", vision)') && rendererSrc.includes('buildGroup("文本", text)'), "两组标签在册（视觉在上/文本在下）");
     assert.ok(rendererSrc.includes("/vision/i"), "视觉词根正则一");
     assert.ok(rendererSrc.includes("isThinkVisionModel"), "判定函数在册");
-    assert.ok(rendererSrc.includes("saveSettings({ ...fresh, cloudAiModel: String(m.value || \"\") })"), "选模保存=cloudAiModel 即生效链");
+    // v3.55.0 自查修复③①滚更：厂商清单项点击落 cloudAiModel（pickValue）；sentinel 态旗舰清单项落
+    // cloudAiModel 哨兵 + officialAutoModel 独立模型域（official-auto 测试守门）
+    assert.ok(rendererSrc.includes("saveSettings({ ...fresh, cloudAiModel: pickValue })"), "选模保存=cloudAiModel 即生效链（厂商清单项；自查修复③① pickValue 形态）");
+    assert.ok(rendererSrc.includes("saveSettings({ ...fresh, cloudAiModel: OFFICIAL_AUTO_SENTINEL, officialAutoModel: pickValue })"), "旗舰清单项点击=保持官方自动选中+写独立模型域（自查修复③①）");
     assert.ok(rendererSrc.includes("renderThinkModelPopoverSeq"), "浮层独立竞态序号（不劫持面板 stamp）");
   });
 

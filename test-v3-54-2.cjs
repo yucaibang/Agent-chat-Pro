@@ -92,7 +92,8 @@ check("renderer：composeThinkButton 定义+formatThinkModelName 消费+「-挡�
   const block = renderer.slice(anchor).match(/[\s\S]*?\n};/);
   if (!block) throw new Error("composeThinkButton 函数体截取失败");
   const body = block[0];
-  assert.ok(body.includes("formatThinkModelName(officialAutoDisplayName(model))"), "按钮文案应按 formatThinkModelName 转写模型名（GLM 5.3 形态；v3.55.0 sentinel 先转显示名再转写）");
+  // v3.55.0 自查修复④滚更：sentinel 短路取标签（中文标签不再被全大写转写），其余厂商模型保持原转写
+  assert.ok(body.includes('String(model || "") === OFFICIAL_AUTO_SENTINEL ? OFFICIAL_AUTO_LABEL : formatThinkModelName(model)'), "按钮文案应按 formatThinkModelName 转写模型名（GLM 5.3 形态）；v3.55.0 自查修复④ sentinel 短路取中文标签");
   assert.ok(body.includes("`${name}-${levelEn}`"), "挡位英文标应以 - 连接（用户例 GLM 5.3-low）");
   assert.ok(body.includes('"未设置模型"'), "空模型域应回落「未设置模型」占位");
   assert.ok(!body.includes("WORK_MODE_EN") && !body.includes("connLabel"), "按钮文案不携带连接前缀与工作模式英标");

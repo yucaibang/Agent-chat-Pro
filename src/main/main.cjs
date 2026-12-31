@@ -1511,7 +1511,11 @@ app.whenReady().then(async () => {
       if (input?.cloudAiModel) inputOverrides.model = input.cloudAiModel;
       if (input?.cloudAiProvider) inputOverrides.provider = input.cloudAiProvider;
       const config = { ...savedConfig, ...inputOverrides };
-      if (!config.apiKey) throw new Error("请输入云端 AI 密钥。");
+      // v3.55.0 自查修复⑤（附带·测试连接）：官方自动（sentinel）时按解析后真实通道验证——旧版带原厂商
+      // 密钥 + sentinel 模型名发原厂商验证，必失败且报错误导；现覆写后再验证，成功文案显示解析后旗舰模型名。
+      if (String(config.model || "") === OFFICIAL_AUTO_SENTINEL) {
+        Object.assign(config, resolveOfficialAuto(config, savedConfig.officialAuto));
+      } else if (!config.apiKey) throw new Error("请输入云端 AI 密钥。");
       writeLog("connection_test_start", { connectionMode: "cloud", baseURL: sanitizeUrl(config.baseURL), model: config.model });
       try {
         await verifyCloudConnection(config, writeLog);
@@ -1600,7 +1604,17 @@ app.whenReady().then(async () => {
     // ── 云端 AI 模式 ──
     if (connectionMode === "cloud") {
       const cloudConfig = getCloudAiConfig();
-      if (!cloudConfig.apiKey) throw new Error("请先在连接设置中填写云端 AI 密钥。");
+      // v3.55.0 自查修复①（官方自动独立可用性）：密钥闸三态——sentinel（官方自动）先覆写通道再闸：
+      // officialAuto 密钥缺失由 resolveOfficialAuto 抛官方自动专属中文错。旧版闸在覆写之前，
+      // 只配官方自动密钥（无任何厂商密钥）的用户被「请先在连接设置中填写云端 AI 密钥。」误导拦截，
+      // 官方自动永远开不了张；非 sentinel 保持原厂商密钥闸不变。
+      let sendCloudConfig = cloudConfig;
+      const isOfficialAuto = String(cloudConfig.model || "") === OFFICIAL_AUTO_SENTINEL;
+      if (isOfficialAuto) {
+        sendCloudConfig = { ...cloudConfig, ...resolveOfficialAuto(cloudConfig, cloudConfig.officialAuto) };
+      } else if (!cloudConfig.apiKey) {
+        throw new Error("请先在连接设置中填写云端 AI 密钥。");
+      }
       const conversation = getConversation(input.conversationId);
       const modeConfig = input.workModeId ? await (async () => { try { return await getMode(input.workModeId); } catch { return null; } })() : null;
       // v3.20.0 F5：云端路 Agent plan——system prompt 幂等追加 ```plan 约定段（渲染层 extractPlanBlocks 解析）
@@ -1626,7 +1640,7 @@ app.whenReady().then(async () => {
         throw new Error("已开启工具执行，请先在设置中配置云端模式的工作目录。");
       }
       const cloudTools = toolsEnabled ? toolDefinitions(allowCommand, cloudConfig.desktopControlEnabled === true) : undefined;
-      const isAnthropicProvider = cloudConfig.provider === "anthropic";
+      let isAnthropicProvider = sendCloudConfig.provider === "anthropic";
       const collectedTools = [];
 
       let streamedText = "";
@@ -1667,11 +1681,12 @@ app.whenReady().then(async () => {
         onLog: writeLog
       };
       // v3.55.0「官方自动」：sentinel 模型 → 通道覆写为 OpenAI 官方旗舰（密钥/模型走 officialAuto 面，
-      // 代理沿用用户已存代理设置）；密钥未配置时 resolveOfficialAuto 抛中文错 → chat:send catch 链展示。
-      let sendCloudConfig = cloudConfig;
-      if (String(cloudConfig.model || "") === OFFICIAL_AUTO_SENTINEL) {
-        sendCloudConfig = { ...cloudConfig, ...resolveOfficialAuto(cloudConfig, cloudConfig.officialAuto) };
-      }
+      // 代理沿用用户已存代理设置）；v3.55.0 自查修复①：覆写已提前到入口密钥闸（三态控制流，见函数头），
+      // 此处仅消费覆写结果 sendCloudConfig，不再重复判定。
+      // v3.55.0 自查修复②（Anthropic 分支错位）：isAnthropicProvider 改按覆写后真实通道判定（let 声明
+      // 先于工具闭包消费，TDZ 安全）。旧版用原 provider 算 const：原服务商=anthropic + 选官方自动时，
+      // 请求已切 OpenAI 通道但工具循环消息组装仍走 Anthropic 形态（tool_use/tool_result content 块），
+      // 工具轮第二次请求必炸 400。
       // v3.24.0：思考挡位选择（settings.thinkingChoices 按「provider/model」记忆；未选择=不注入=服务商默认）
       // v3.55.0：挡位记忆挂覆写后真实通道（官方自动时=openai/旗舰模型域，与既有 openai 服务商共用记忆）
       const thinkingChoice = String(((settings.thinkingChoices || {}).cloud || {})[`${sendCloudConfig.provider}/${sendCloudConfig.model}`] || "").trim();

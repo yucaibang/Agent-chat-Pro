@@ -4567,14 +4567,22 @@ document.querySelector("#cloud-fetch-models")?.addEventListener("click", async (
   if (!button || !resultEl || button.disabled) return;
   const provider = document.querySelector("#cloud-provider")?.value || "zhipu";
   const config = CLOUD_PROVIDERS[provider];
-  if (!config || config.pullModels === false) return;
-  const apiKey = document.querySelector("#cloud-api-key")?.value || ""; // 留空时主进程用已保存密钥兜底
-  const baseUrl = document.querySelector("#cloud-base-url")?.value || config.baseUrl || "";
+  // v3.55.0 自查修复③②（旗舰清单拉取接线）：模型下拉选中官方自动（sentinel）时切独立通道——
+  // provider 传 "officialAuto"、apiKey 传空串防厂商密钥现值抢先（否则厂商 key 打 OpenAI 端点必
+  // 401），留空由主进程兜底 officialAuto 独立密钥。旧版永远传原厂商 provider+密钥：想拉旗舰清单
+  // 拉到的却是当前厂商清单，主进程 officialAuto 兜底分支死代码。原厂商 pullModels=false（豆包）
+  // 也放行：官方自动清单走主进程内置官方端点，不依赖原厂商；
+  const modelSelected = String(document.querySelector("#cloud-model")?.value || "");
+  const isOfficialAutoFetch = modelSelected === OFFICIAL_AUTO_SENTINEL;
+  if (!config || (!isOfficialAutoFetch && config.pullModels === false)) return;
+  const apiKey = isOfficialAutoFetch ? "" : (document.querySelector("#cloud-api-key")?.value || ""); // 留空时主进程用已保存密钥兜底
+  const baseUrl = isOfficialAutoFetch ? "" : (document.querySelector("#cloud-base-url")?.value || config.baseUrl || "");
   button.disabled = true;
   button.textContent = "拉取中…";
   resultEl.textContent = "正在请求官方模型列表…";
   try {
-    const result = await window.agentChatPro.fetchCloudModels({ provider, apiKey, baseUrl });
+    const fetchProvider = isOfficialAutoFetch ? "officialAuto" : provider;
+    const result = await window.agentChatPro.fetchCloudModels({ provider: fetchProvider, apiKey, baseUrl });
     if (!result?.ok) {
       resultEl.textContent = `⚠️ ${result?.reason || "拉取失败，请检查密钥和网络"}`;
       return;
@@ -5541,7 +5549,10 @@ const composeThinkTop = (conn, model, modeId, levelId) => {
 const composeThinkButton = (conn, model, modeId, levelId) => {
   const levelEn = THINK_LEVEL_EN[levelId] ?? "";
   // v3.55.0「官方自动」：sentinel 先转显示名再走模型名转写（防 sentinel 原文露出）
-  const name = formatThinkModelName(officialAutoDisplayName(model));
+  // v3.55.0 自查修复④（标签形态错转）：官方自动显示名是中文标签，sentinel 时短路直接取标签，
+  // 不经 formatThinkModelName 转写——旧版对其做「长串字母段全大写」产出「官方自动（OPENAI 旗舰）」，
+  // 与下拉选项标签「官方自动（OpenAI 旗舰）」形态不一致；其余厂商模型保持原转写不变。
+  const name = String(model || "") === OFFICIAL_AUTO_SENTINEL ? OFFICIAL_AUTO_LABEL : formatThinkModelName(model);
   if (!name) return "未设置模型";
   return levelEn ? `${name}-${levelEn}` : name;
 };
@@ -5989,15 +6000,23 @@ async function refreshComposerModePopup() {
     popoverEl.append(loading);
     let models = null;
     let failReason = "";
+    // v3.55.0 自查修复③①（旗舰清单拉取接线）：sentinel 选中时拉取切独立通道——provider 传
+    // "officialAuto"，主进程兜底 officialAuto 独立密钥拉 OpenAI 官方清单（非 custom 不读 baseUrl）。
+    // 旧版固定传原厂商 provider：官方自动独立可用（无任何厂商密钥）时旗舰清单反而拉不出，
+    // 主进程 officialAuto 兜底分支死代码。
+    const isAutoFetch = String(currentModel) === OFFICIAL_AUTO_SENTINEL;
+    const fetchProvider = isAutoFetch ? "officialAuto" : provider;
     try {
-      const result = await window.agentChatPro.fetchCloudModels({ provider, baseUrl: (CLOUD_PROVIDERS[provider] || {}).baseUrl || "" });
+      const result = await window.agentChatPro.fetchCloudModels({ provider: fetchProvider, baseUrl: (CLOUD_PROVIDERS[fetchProvider] || {}).baseUrl || "" });
       if (result?.ok && Array.isArray(result.models) && result.models.length) models = result.models;
       else failReason = String(result?.reason || "拉取失败，请检查密钥和网络");
     } catch (error) {
       failReason = String(error?.message || error);
     }
     let usedFallback = false;
-    if (!models && Array.isArray((CLOUD_PROVIDERS[provider] || {}).models) && (CLOUD_PROVIDERS[provider] || {}).models.length) {
+    // v3.55.0 自查修复③①：sentinel 拉取失败不做厂商内置清单回退——官方自动清单与原厂商无关，
+    // 误展示厂商模型有歧义；officialItem 置顶常显仍可点，失败提示引导设置页填独立密钥。
+    if (!models && !isAutoFetch && Array.isArray((CLOUD_PROVIDERS[provider] || {}).models) && (CLOUD_PROVIDERS[provider] || {}).models.length) {
       models = CLOUD_PROVIDERS[provider].models; // 豆包无列表端点/其它失败：回退内置在役清单
       usedFallback = true;
     }
@@ -6076,18 +6095,37 @@ async function refreshComposerModePopup() {
           try {
             const fresh = await window.agentChatPro.loadSettings();
             const providerNow = fresh.cloudAiProvider || "zhipu";
-            await window.agentChatPro.saveSettings({ ...fresh, cloudAiModel: String(m.value || "") });
+            const pickValue = String(m.value || "");
+            if (isAutoFetch) {
+              // v3.55.0 自查修复③①（旗舰清单项语义）：sentinel 态点击旗舰清单项 = 保持官方自动选中
+              // + 写独立模型域 officialAutoModel（请求链 resolveOfficialAuto 从 officialAuto.model 取
+              // 默认模型）。写 cloudAiModel 会把旗舰模型挂回原厂商通道必 404。
+              await window.agentChatPro.saveSettings({ ...fresh, cloudAiModel: OFFICIAL_AUTO_SENTINEL, officialAutoModel: pickValue });
+            } else {
+              await window.agentChatPro.saveSettings({ ...fresh, cloudAiModel: pickValue });
+            }
             // 设置页模型下拉同步（在场即补选项，防快捷选的模型不在静态清单里被回填回退名）
             const modelSelect = document.querySelector("#cloud-model");
             if (modelSelect) {
-              let option = Array.from(modelSelect.options).find((o) => o.value === String(m.value));
-              if (!option) {
-                option = document.createElement("option");
-                option.value = String(m.value || "");
-                option.textContent = String(m.label === m.value ? "" : (m.label ?? m.value ?? ""));
-                modelSelect.append(option);
+              if (isAutoFetch) {
+                let option = Array.from(modelSelect.options).find((o) => o.value === OFFICIAL_AUTO_SENTINEL);
+                if (!option) { option = buildOfficialAutoOption(); modelSelect.append(option); }
+                modelSelect.value = OFFICIAL_AUTO_SENTINEL;
+              } else {
+                let option = Array.from(modelSelect.options).find((o) => o.value === pickValue);
+                if (!option) {
+                  option = document.createElement("option");
+                  option.value = pickValue;
+                  option.textContent = String(m.label === m.value ? "" : (m.label ?? m.value ?? ""));
+                  modelSelect.append(option);
+                }
+                modelSelect.value = pickValue;
               }
-              modelSelect.value = String(m.value || "");
+            }
+            // 官方自动独立模型域输入框同步（与 saveSettings 落库一致，回填旗舰模型）
+            if (isAutoFetch) {
+              const officialModelInput = document.querySelector("#cloud-official-model");
+              if (officialModelInput) officialModelInput.value = pickValue;
             }
             setThinkModelSwitcher(false);
             await refreshComposerModePopup();
