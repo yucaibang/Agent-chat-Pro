@@ -342,7 +342,9 @@ async function runWiringTests() {
   await test("B1. Bug①主进程：终态不翻案 + settle 宽限窗常量", () => {
     assert.ok(mainSrc.includes("const COMPACT_SETTLE_MS = 1500;"), "settle 宽限常量应在册");
     assert.ok(mainSrc.includes("// v3.47.0 Bug①修复：终态权威收敛"), "收敛注释应在册");
-    const catchZone = mainSrc.slice(mainSrc.indexOf("writeLog(\"context_compact_failed\""), mainSrc.indexOf("} finally {", mainSrc.indexOf("writeLog(\"context_compact_failed\"")));
+    // v3.56.0：executeCloudCompact 同名日志在前（云端压缩路），CLI 的 catch 在后——取 lastIndexOf 切 CLI 断言区
+    const failIdx = mainSrc.lastIndexOf("writeLog(\"context_compact_failed\"");
+    const catchZone = mainSrc.slice(failIdx, mainSrc.indexOf("} finally {", failIdx));
     assert.ok(catchZone.includes('if (lastEvent && lastEvent.phase === "finished") {'), "catch 应先查终态");
     assert.ok(catchZone.includes("const settled = Boolean(lastEvent.success);"), "终态时以 lastEvent 结果收尾");
     assert.ok(catchZone.indexOf('sendWorkStatusSignal(sender, "chat:context",') > catchZone.indexOf("if (lastEvent && lastEvent.phase") + 10, "");

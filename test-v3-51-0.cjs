@@ -181,8 +181,8 @@ check("renderer：工作模式按钮渲染权已退役（v3.54.3）——图标/
 
 console.log("── ③ HTML 与旧测试锚 ──");
 
-check("index：🧩 带字「🧩 技能」+ voice/send 结构原样", () => {
-  if (!html.includes('id="skill-trigger"') || !/>🧩 技能<\/button>/.test(html)) throw new Error("🧩 胶囊文字缺");
+check("index：技能钮 SVG 线性图标+「技能」（v3.56.0 UI② 图标化）+ voice/send 结构原样", () => {
+  if (!html.includes('id="skill-trigger"') || !html.includes("</svg> 技能</button>")) throw new Error("技能按钮文字缺");
   if (!html.includes('id="voice"')) throw new Error("voice 按钮缺（test-v3-35-6 锚）");
   if (!html.includes('class="send-icon"') && !html.includes('send-icon"')) throw new Error("send 双 svg 应原样（busy 态 CSS 切换依赖 send-icon/stop-icon）");
   if (!html.includes('stop-icon"')) throw new Error("stop-icon 缺");

@@ -215,7 +215,7 @@ async function runWiringTests() {
     ]) {
       assert.ok(rendererSrc.includes(anchor), `渲染层锚应在册：${anchor}`);
     }
-    for (const htmlAnchor of ['id="local-agent-detect-button"', 'id="local-agent-result"', "🔍 一键检测本机 Agent"]) {
+    for (const htmlAnchor of ['id="local-agent-detect-button"', 'id="local-agent-result"', "</svg> 一键检测本机 Agent</button>"]) { // v3.56.0 UI②：SVG 图标化
       assert.ok(htmlSrc.includes(htmlAnchor), `index.html 锚应在册：${htmlAnchor}`);
     }
   });

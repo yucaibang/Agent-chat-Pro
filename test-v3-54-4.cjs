@@ -59,8 +59,8 @@ check("renderer：白名单常量 THINK_NAME_TAIL_KEEP 存在且含 pro", () => 
   assert.ok(members.includes("pro"), "白名单应含 pro（用户例 kimi-3.1-pro）");
   assert.ok(members.includes("plus") && members.includes("ultra") && members.includes("max"),
     "白名单应含 plus/ultra/max（常见档位阶梯词）");
-  assert.ok(!members.includes("flash") && !members.includes("fast"),
-    "flash/fast 等载体词应维持 v3.54.1 丢弃语义（不在白名单）");
+  assert.ok(members.includes("flash") && members.includes("fast"),
+    "flash/fast 应在白名单（v3.56.0 bug⑥：收回为 title case 品牌形态，「对 flash 有仇」用户拍板修复）");
 });
 
 check("renderer：formatThinkModelName 数字段后白名单续接逻辑", () => {

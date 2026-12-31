@@ -255,6 +255,9 @@ const sandbox = {
   clearTimeout: (id) => { if (timers.timeouts[id]) timers.timeouts[id] = null; },
   setInterval: (fn) => { timers.intervals.push(fn); return timers.intervals.length - 1; },
   clearInterval: (id) => { if (timers.intervals[id]) timers.intervals[id] = null; },
+  // v3.56.0（bug① 录音可视化）：rAF 只登记不执行渲染循环（fake DOM 无渲染帧概念）
+  requestAnimationFrame: () => 0,
+  cancelAnimationFrame: () => {},
   addEventListener() {}, removeEventListener() {}
 };
 sandbox.globalThis = sandbox;
@@ -366,7 +369,7 @@ async function runVoiceBehaviorTests() {
     assert.ok(voiceState.trackStops >= 1, "麦克风流必须被收掉");
     assert.strictEqual(V().session(), null, "会话终止");
     assert.strictEqual(voiceState.transcribeCalls, 0, "中止不调转录");
-    assert.strictEqual(String(rt.getFake("#voice").textContent), "🎤 听说", "按钮还原");
+    assert.ok(String(rt.getFake("#voice").innerHTML).includes("<span>听说</span>"), "按钮还原（v3.56.0 UI②：voiceIdle 走 setButtonIconLabel，SVG+听说；fake DOM 只留 innerHTML 原文）");
   });
 
   await test("A5. 太短录音：不调转录 + 「录音太短」提示在（不进 try/finally 不被吞）", async () => {

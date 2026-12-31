@@ -64,6 +64,7 @@ const {
   searchConversations,
   sessionForMode,
   truncateConversationMessages, // v3.15.5 修复2：删除单条及下方所有落库消息
+  compactConversationHistory, // v3.56.0 云端上下文压缩：历史归并为摘要+最近 N 条（归档不丢）
   conversationStats
 } = require("./conversations.cjs");
 const { logPath, writeLog } = require("./logger.cjs");
@@ -78,6 +79,10 @@ const { LatencyMonitor } = require("./network/latency-monitor.cjs");
 // v3.23.0 N2N 体检 + 一键部署（检测哪坏、缺哪补哪、stderr 上屏）
 const { runN2nDoctor, runN2nDeploy } = require("./network/n2n-doctor.cjs");
 const { sendCloudChat, buildMessages, verifyCloudConnection, testProxyConnectivity, accumulateUsage, isTruncatedStopReason } = require("./cloud-chat.cjs");
+// v3.56.0 云端附件注入（用户令 bug7「云端模式AI无法读用户上传的文件」）：文本内联/图片按通道视觉格式/二进制给指引
+const { applyCloudAttachmentsToMessages, prepareCloudAttachments } = require("./cloud-attachments.cjs");
+// v3.56.0 云端上下文压缩（用户令 bug5「云端模式无法压缩上下文」）：摘要压缩（无 CLI，历史归并为摘要+最近 N 条）
+const { COMPACT_KEEP_RECENT, MIN_HISTORY_FOR_COMPACT, compactableMessages, estimateTokens, summarizeConversation } = require("./cloud-compact.cjs");
 // v3.21.0 云端「拉取模型列表」：官方 GET /models 实时拉取该密钥可用的全部模型
 const { fetchProviderModels } = require("./cloud-models.cjs");
 // v3.55.0「官方自动」：云端模式跨厂商模型选项（sentinel → OpenAI 官方旗舰通道覆写）
@@ -1626,6 +1631,13 @@ app.whenReady().then(async () => {
       // v3.35.6 修复：删去旧 push——buildMessages 已含刚落库的用户消息，旧版再 push 一次=每轮双发
       // （P12 初版遗留：请求消息序列 user×2，白耗 token 且易致 AI 回答偏题；工具轮 tool 回填不受影响）
       const cloudMessages = buildMessages(conversation, systemPrompt);
+      // v3.56.0 修复（用户令 bug7）：云端附件注入——旧链只落元数据，AI 零内容输入。当轮请求注入
+      // （文本尾注段/图片按通道视觉格式/二进制给指引），不落库正文防历史重复膨胀；当轮用后即弃。
+      // 覆写后通道判别（officialAuto → openai）由 sendCloudConfig.provider 承担。
+      {
+        const cloudAttachmentPayload = prepareCloudAttachments(attachments);
+        applyCloudAttachmentsToMessages(cloudMessages, cloudAttachmentPayload, { provider: sendCloudConfig.provider });
+      }
 
       // 工具执行（v3.14.0 云办公一期）：推理走云端 API，工具在本机工作目录内执行
       // v3.22.0 云办公二期：cloudConfig.sandboxEnabled 开启时文件/命令工具改经 SSH→NAS `docker exec sandbox`
@@ -2244,13 +2256,27 @@ app.whenReady().then(async () => {
   const COMPACT_SETTLE_MS = 1500;
   // 每个对话最近的上下文占用/模型窗口（conversationId → {tokens, limit}），自动压缩判断依据
   const lastKnownContext = new Map();
+  /** 云端自动压缩的绝对 token 阈值（v3.56.0）：云端无模型窗口事件（limit 恒 0），
+   * compactAuto 的百分比语义失去分母——改用绝对占用触发（15 万 tokens ≈ 长会话量级）。
+   * 声明位置在 maybeAutoCompact/executeCloudCompact 之前（铁律 §9 静态前置，TDZ 扫描器零形态）。 */
+  const CLOUD_AUTO_COMPACT_ABS_TOKENS = 150_000;
 
-  /** 自动压缩：compactAuto 开启且上下文占用超过阈值时异步触发（不阻塞聊天返回值） */
+  /** 自动压缩：compactAuto 开启且上下文占用超过阈值时异步触发（不阻塞聊天返回值）
+   * v3.56.0：cloud 分支——云端无模型窗口事件（limit 恒 0，百分比失效），改按绝对 tokens 阈值触发。 */
   const maybeAutoCompact = (sender, sessionId, conversationId) => {
     try {
       if (!sender || sender.isDestroyed?.()) return;
       const autoSettings = getSettings();
       if (!autoSettings.compactAuto) return;
+      if (String(autoSettings.connectionMode || "") === "cloud") {
+        const cloudState = lastKnownContext.get(String(conversationId || ""));
+        if (!cloudState?.tokens || cloudState.tokens < CLOUD_AUTO_COMPACT_ABS_TOKENS) return;
+        writeLog("context_compact_auto_triggered", { conversationId, mode: "cloud", tokens: cloudState.tokens, threshold: CLOUD_AUTO_COMPACT_ABS_TOKENS, thresholdKind: "absolute" });
+        executeCompact(sender, "", conversationId, autoSettings.compactInstruction || "", { source: "auto" }).catch((error) => {
+          writeLog("context_compact_auto_failed", { conversationId, mode: "cloud", error: error.message });
+        });
+        return;
+      }
       const sid = String(sessionId || "");
       if (!sid || !lastKnownContext.has(conversationId)) return;
       const state = lastKnownContext.get(conversationId);
@@ -2272,12 +2298,79 @@ app.whenReady().then(async () => {
   });
 
   /**
+   * 云端压缩（v3.56.0 用户令 bug5）：旧版 executeCompact 对 cloud 硬拒（「云端模式直连 API，没有上下文压缩。」）。
+   * 云端真实现=摘要压缩——历史（真实 user/assistant 文本）喂给当前云端模型产摘要，落库改写为
+   * 「摘要条目（compactSource 标记）+ 最近 N 条原消息」（conversations.compactConversationHistory，
+   * writeArchive 全量档案兜底，原文不丢）。事件流沿用 started/boundary/finished 三相（渲染层 handleCompactEvent 通用）。
+   */
+  const executeCloudCompact = async (sender, conversationId, instruction = "", options = {}) => {
+    if (!conversationId) throw new Error("请先新建一个对话。");
+    const conversation = getConversation(conversationId);
+    if (!conversation) throw new Error("对话不存在，无法压缩。");
+    const sid = `cloud:${conversationId}`; // 云端无 CLI 会话 id，防重入键=对话 id 前缀
+    // 会话防重入（手动点击与自动触发共用 compactingSessions）
+    if (compactingSessions.has(sid)) {
+      return { ok: false, event: null, error: "该对话的压缩已在进行中，请稍候。" };
+    }
+    // Agent 正在回复时禁止压缩（与 CLI 路同闸：避免压缩写库与聊天落库竞态）
+    if ([...activeRequests.values()].some((req) => req.conversationId === conversationId)) {
+      throw new Error("Agent 正在回复，暂时不能压缩上下文。请等待回复结束后再试。");
+    }
+    const history = compactableMessages(conversation);
+    if (history.length < MIN_HISTORY_FOR_COMPACT) throw new Error("对话还很短，不需要压缩。");
+    // 密钥闸三态与 chat:send 云端路同源（v3.55.0 自查修复①形态：sentinel（官方自动）先覆写再闸）
+    const cloudConfig = getCloudAiConfig();
+    let sendCloudConfig = cloudConfig;
+    if (String(cloudConfig.model || "") === OFFICIAL_AUTO_SENTINEL) {
+      sendCloudConfig = { ...cloudConfig, ...resolveOfficialAuto(cloudConfig, cloudConfig.officialAuto) };
+    } else if (!cloudConfig.apiKey) {
+      throw new Error("请先在连接设置中填写云端 AI 密钥。");
+    }
+    const compactId = randomUUID();
+    const preTokens = estimateTokens(history.map((msg) => msg.text).join("\n"));
+    let lastEvent = null;
+    compactingSessions.add(sid);
+    writeLog("context_compact_requested", { requestId: compactId, conversationId, connectionMode: "cloud", source: options.source || "manual", historyCount: history.length, preTokens, instruction: instruction ? "custom" : "default" });
+    sendWorkStatusSignal(sender, "chat:context", { id: compactId, type: "compact", phase: "started", source: options.source || "manual" });
+    const operation = { promise: summarizeConversation(sendCloudConfig, history, { onLog: writeLog }, instruction) };
+    activeRequests.set(compactId, { operation, conversationId });
+    try {
+      const summary = await operation.promise;
+      const compactResult = compactConversationHistory(conversationId, { summary, keepCount: COMPACT_KEEP_RECENT });
+      // 压缩后占用按估算口径重置（云端无 CLI 边界事件，这是唯一可行口径）
+      const fresh = getConversation(conversationId);
+      const postTokens = estimateTokens(compactableMessages(fresh).map((msg) => msg.text).join("\n"));
+      const state = lastKnownContext.get(conversationId) || { tokens: 0, limit: 0 };
+      lastKnownContext.set(conversationId, { ...state, tokens: postTokens });
+      lastEvent = { phase: "boundary", success: true, preTokens, postTokens, trigger: options.source || "manual" };
+      sendWorkStatusSignal(sender, "chat:context", { id: compactId, type: "compact", ...lastEvent });
+      writeLog("context_compact_event", { requestId: compactId, conversationId, connectionMode: "cloud", phase: "boundary", success: true, preTokens, postTokens });
+      writeLog("context_compact_done", { requestId: compactId, conversationId, connectionMode: "cloud", success: true, removed: compactResult.removed, kept: compactResult.kept, postTokens });
+      lastEvent = { ...lastEvent, phase: "finished", error: "" };
+      sendWorkStatusSignal(sender, "chat:context", { id: compactId, type: "compact", ...lastEvent });
+      return { ok: true, event: lastEvent, error: "" };
+    } catch (error) {
+      writeLog("context_compact_failed", { requestId: compactId, conversationId, connectionMode: "cloud", error: error.message });
+      if (!(lastEvent && lastEvent.phase === "finished")) {
+        sendWorkStatusSignal(sender, "chat:context", { id: compactId, type: "compact", phase: "finished", success: false, error: error.message });
+      }
+      throw error;
+    } finally {
+      activeRequests.delete(compactId);
+      compactingSessions.delete(sid);
+    }
+  };
+
+  /**
    * 执行压缩：独立一次 CLI 调用（resume 原会话 + 输入 "/compact"）。
    * /compact 是 CLI 本地命令（harness 拦截执行），不产生文本流，只发压缩事件。
+   * v3.56.0：cloud 模式不再硬拒——分流到 executeCloudCompact（摘要压缩）。
    */
   const executeCompact = async (sender, sessionId, conversationId, instruction = "", options = {}) => {
     const config = getConnection();
-    if (config.connectionMode === "cloud") throw new Error("云端模式直连 API，没有上下文压缩。");
+    if (config.connectionMode === "cloud") {
+      return executeCloudCompact(sender, String(conversationId || ""), instruction, options);
+    }
     if (config.connectionMode === "local" && String(config.localEngine || "claude") !== "claude") throw new Error("当前本机引擎不支持上下文压缩（仅 Claude CLI 引擎可用）。");
     const sid = String(sessionId || "");
     if (!sid) throw new Error("当前对话还没有会话记录，无法压缩。");

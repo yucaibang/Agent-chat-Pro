@@ -118,9 +118,11 @@ async function runRendererTests() {
   await test("addMessage：user 消息强制滚底，其余按 isNearBottom 判定", () => {
     assert.ok(rendererSrc.includes('kind.startsWith("user") || isNearBottom()'), "addMessage 滚动条件未条件化");
   });
-  await test("onDelta 流式输出按 isNearBottom 条件滚动", () => {
+  await test("onDelta 流式输出按 isNearBottom 条件滚动（v3.56.0 bug②：单聊 delta 24ms 合帧缓冲）", () => {
     const onDeltaBlock = rendererSrc.split("window.agentChatPro.onDelta(")[1].split("});")[0];
-    assert.ok(onDeltaBlock.includes("if (isNearBottom())"), "onDelta 仍无条件强制滚底");
+    assert.ok(onDeltaBlock.includes("enqueueSingleDelta"), "onDelta 未走单聊合帧缓冲（v3.56.0 bug②）");
+    const frameBlock = rendererSrc.split("function enqueueSingleDelta")[1].split("}, 24);")[0];
+    assert.ok(frameBlock.includes("isNearBottom()"), "合帧批量未按 isNearBottom 条件滚动");
   });
   await test("onChatEvent tool 工具卡按 isNearBottom 条件滚动", () => {
     const toolBlock = rendererSrc.split('event.type === "tool" && answer')[1].split("} else if")[0];
@@ -187,10 +189,10 @@ async function runRendererTests() {
     assert.ok(rendererSrc.includes('collapsed ? "→" : "←"'), "图标未用箭头语义（v3.15.1）");
   });
   // v3.15.1：token/上下文计量与后台任务隔离
-  await test("onDelta 仅当前对话刷新 token 计数（后台任务不挪用计量）", () => {
-    const onDeltaBlock = rendererSrc.split("window.agentChatPro.onDelta(")[1].split("});")[0];
-    assert.ok(onDeltaBlock.includes("streamingConversationId === conversationId"), "onDelta 未按对话隔离 token 计数");
-    assert.ok(onDeltaBlock.includes("streamingTokens += estimateTokens"), "streamingTokens 累计丢失");
+  await test("onDelta 仅当前对话刷新 token 计数（后台任务不挪用计量；v3.56.0 bug② 合帧批量同口径）", () => {
+    const frameBlock = rendererSrc.split("function enqueueSingleDelta")[1].split("}, 24);")[0];
+    assert.ok(frameBlock.includes("streamingConversationId === conversationId"), "合帧批量未按对话隔离 token 计数");
+    assert.ok(frameBlock.includes("streamingTokens += estimateTokens"), "streamingTokens 累计丢失");
   });
   await test("usage 事件仅当前对话生效", () => {
     const usageBlock = rendererSrc.split('event.type === "usage"')[1].split("}\n});")[0];

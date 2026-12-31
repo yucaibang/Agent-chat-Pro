@@ -280,7 +280,7 @@ check("v3.54.1 权限按钮落位+去双胞胎（悬浮缺陷修复轮）；v3.5
   ]) assert.ok(stylesSrc.includes(anchor), anchor);
   assert.ok(!stylesSrc.includes(".composer #composer-mode-selector"), "v3.54.3：工作模式按钮列位声明应拆除");
   assert.ok(!indexSrc.includes('id="composer-mode-trigger"'), "v3.54.3：工作模式按钮应整车下线（与权限按钮的双胞胎终解）");
-  assert.ok(indexSrc.includes(">🛡 权限</button>"), "权限按钮固定文案「🛡 权限」静态在册");
+  assert.ok(indexSrc.includes("</svg> 权限</button>"), "权限按钮 SVG 线性盾图标+固定文案「权限」静态在册（v3.56.0 UI②）");
   assert.ok(!rendererSrc.includes("permTriggerEl.textContent = mode.icon"), "双胞胎根除：权限按钮不再被覆写为模式图标");
   assert.ok(!rendererSrc.includes("permTriggerEl.dataset.label = mode.name"), "双胞胎根除：权限按钮不再被覆写为模式名胶囊");
   assert.ok(rendererSrc.includes('${mode.skipPermissions ? "automatic" : "safe"}'), "档位配色 automatic/safe 保留作状态暗示");

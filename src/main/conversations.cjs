@@ -248,6 +248,35 @@ function addUserMessage(id, text, attachmentNames = [], senderType = "") {
   });
 }
 
+/**
+ * v3.56.0 云端上下文压缩（用户令 bug5「云端模式无法压缩上下文」）：用「摘要系统消息+最近 N 条原消息」
+ * 替换历史消息序列。被压缩消息不丢——writeArchive 全量档案机制照常保留（档案=历史真实面貌）；
+ * 摘要消息伪装 user role（buildMessages 只挑 user/assistant 文本），带 compactSource 标记防重复压缩。
+ * 渲染层当前视图不重载（用户正在看的历史照旧；重开对话时按新序列渲染）。
+ */
+function compactConversationHistory(id, { summary, keepCount = 6 } = {}) {
+  const result = { removed: 0, kept: 0 };
+  update(id, (conversation) => {
+    const messages = Array.isArray(conversation.messages) ? conversation.messages : [];
+    const keep = messages.slice(Math.max(0, messages.length - keepCount));
+    const removedCount = messages.length - keep.length;
+    if (removedCount <= 0) throw new Error("对话还很短，不需要压缩。");
+    const summaryEntry = {
+      mid: randomUUID(),
+      role: "user",
+      text: `（早期对话摘要——上下文压缩产物，原 ${removedCount} 条已归档）\n${String(summary || "").trim() || "（无摘要内容）"}`,
+      attachmentNames: [],
+      at: new Date().toISOString(),
+      compactSource: "cloud-compact"
+    };
+    conversation.messages = [summaryEntry, ...keep];
+    result.removed = removedCount;
+    result.kept = keep.length;
+    conversation.updatedAt = new Date().toISOString();
+  });
+  return result;
+}
+
 /** local 模式下按引擎隔离会话字段（v3.13.0）：claude 走原 localSessionId；其他引擎存 localSessionId_<engine>；custom 无原生会话 */
 function localSessionField(engine) {
   const name = String(engine || "claude").trim();
@@ -541,6 +570,7 @@ module.exports = {
   addAssistantMessage,
   addUsageToMessage,
   addUserMessage,
+  compactConversationHistory,
   clearConversationSession,
   createConversation,
   deleteConversation,

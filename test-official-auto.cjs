@@ -54,6 +54,10 @@ const expectOnce = (src, gate, needle) => {
   const count = src.split(needle).length - 1;
   assert.strictEqual(count, 1, `[${gate}] 锚应恰现 1 次，实得 ${count}：${needle}`);
 };
+const expectTwice = (src, gate, needle) => {
+  const count = src.split(needle).length - 1;
+  assert.strictEqual(count, 2, `[${gate}] 锚应恰现 2 次，实得 ${count}：${needle}`);
+};
 const expectOrder = (src, gate, needles) => {
   let pos = -1;
   for (const needle of needles) {
@@ -67,7 +71,7 @@ const mainSrc = readSrc("src/main/main.cjs");
 const rendererSrc = readSrc("src/renderer/renderer.js");
 
 t("自查修复①②锚：闸三态前移 + 覆写唯一 + isAnthropicProvider 按覆写后通道且先声明", () => {
-  expectOnce(mainSrc, "修复①", "let sendCloudConfig = cloudConfig;");
+  expectTwice(mainSrc, "修复①", "let sendCloudConfig = cloudConfig;"); // v3.56.0：executeCloudCompact 同源闸三态（chat:send + cloud:compact 双路）
   expectOnce(mainSrc, "修复①", 'const isOfficialAuto = String(cloudConfig.model || "") === OFFICIAL_AUTO_SENTINEL;');
   expectOnce(mainSrc, "修复②", 'let isAnthropicProvider = sendCloudConfig.provider === "anthropic";');
   // 消费点两处（工具循环 L1801/L1914 消息组装），不断言唯一性，只断言顺序（声明先于首个消费点）
@@ -80,7 +84,7 @@ t("自查修复①②锚：闸三态前移 + 覆写唯一 + isAnthropicProvider 
 });
 
 t("自查修复①锚：旧覆写块已删（无重复判定残留）", () => {
-  expectOnce(mainSrc, "修复①-旧块", "sendCloudConfig = { ...cloudConfig, ...resolveOfficialAuto");
+  expectTwice(mainSrc, "修复①-旧块", "sendCloudConfig = { ...cloudConfig, ...resolveOfficialAuto"); // v3.56.0：云端压缩路同源覆写
 });
 
 t("自查修复⑤锚：connection:test 哨兵按 officialAuto 覆写（不再带厂商密钥+哨兵验证）", () => {

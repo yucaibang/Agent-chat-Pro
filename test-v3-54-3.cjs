@@ -182,7 +182,7 @@ check("package.json：version ≥3.54.3（v3.54.4 起向后兼容）", () => {
 check("README：徽章随当前版本动态同步（v3.54.4 起 badge 动态锚）", () => {
   const readme = read("README.md");
   assert.ok(readme.includes(`version-${pkg.version}-blue`), `README 版本徽章应=${pkg.version}`);
-  assert.ok(readme.includes("tests-87%20files%20green"), "README 徽章 87 件应更新（官方自动 +1）");
+  assert.ok(readme.includes("tests-88%20files%20green"), "README 徽章 88 件应更新（v3.56.0 test-v3-56-0 +1）");
 });
 
 // 收尾

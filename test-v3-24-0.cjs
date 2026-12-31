@@ -664,8 +664,10 @@ async function runV3242Tests() {
     assert.ok(rendererSrc.includes("const THINK_CHIP_RAMP = [[203, 213, 225], [157, 180, 247], [56, 120, 240], [30, 58, 138]];"), "chips 蓝系四阶渐变表（v3.25.1 配色：纯蓝 #3878f0 族）");
     assert.ok(rendererSrc.includes('label.style.color = level.id === "eco" ? "rgb(22, 101, 52)" : chipColor(index, levels.length);'), "文案渐进色沿用（v3.25.1 renderChips→renderTrackMarks，eco=深绿语义不变）");
     assert.ok(rendererSrc.includes("slider.oninput = () => { renderSliderTheme(slider, levels); syncMarkActive(ticksRow, levelsRow, Number(slider.value));"), "oninput 即时换色+刻度 active 同步（v3.25.1；顶行英文标拖挡即时重拼追加）");
-    assert.ok(rendererSrc.includes("slider.onchange = () => { applyChoice(levels[Number(slider.value)].id); maybeShowThinkEgg(levels, Number(slider.value)); };"), "onchange 落盘+彩蛋（云/SSH 同款）");
-    assert.strictEqual(rendererSrc.split("slider.onchange = () => { applyChoice(levels[Number(slider.value)].id); maybeShowThinkEgg(levels, Number(slider.value)); };").length - 1, 2, "云端与 SSH 分支都挂接");
+    assert.ok(rendererSrc.includes("slider.onchange = async () => {"), "onchange 落盘+彩蛋（v3.56.0 bug③：async 落档前补检反向顺序警告，云/SSH 同款）");
+    assert.ok(rendererSrc.includes("await confirmThinkingAtTop(levels, idx, prevThink"), "落档前反向补检在册（取消=回弹 change 前挡位）");
+    assert.ok(rendererSrc.includes("applyChoice(levels[idx].id);"), "落盘在确认通过后执行");
+    assert.strictEqual(rendererSrc.split("slider.onchange = async () => {").length - 1, 2, "云端与 SSH 分支都挂接");
   });
 
   await test("W5 最高挡彩蛋（用户拍板三选一文案 + 2s 淡出 + 通用判定）", () => {

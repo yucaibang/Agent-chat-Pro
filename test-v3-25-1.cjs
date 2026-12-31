@@ -437,7 +437,9 @@ async function runVmSmokeTests() {
   await test("B8 模型名转写函数（v3.54.1 formatThinkModelName）：数字段止截+数字后字母原样+纯名大写全场景", () => {
     const fmt = sandbox.__acpSmoke.formatThinkModelName;
     const CASES = [
-      ["glm-5.3-flash:cloud", "GLM 5.3"], // 用户拍板例：数字段后尾巴(flash:cloud)不显示
+      ["glm-5.3-flash:cloud", "GLM 5.3 Flash"], // v3.56.0 bug⑥：flash 收回白名单（title case 品牌形态）
+      ["glm-5.3-fast:cloud", "GLM 5.3 Fast"], // fast 同款收回（title case）
+      ["glm-5.4-pro", "GLM 5.4 Pro"], // 既有白名单词独例（title case）
       ["glm-5.3", "GLM 5.3"], // hyphen→空格+字母大写
       ["qwen2.5-72b-instruct", "QWEN2.5 72b"], // 数字后字母 b 保持原样小写；尾巴丢弃
       ["deepseek-chat", "DEEPSEEK CHAT"], // 无数字段→全保留全大写
@@ -451,21 +453,21 @@ async function runVmSmokeTests() {
     }
   });
 
-  await test("B9 思考程度按钮文案（v3.54.2 composeThinkButton）：「模型名-思考挡」常显=用户例 GLM 5.3-low——顶行弹窗不再承载此格式", () => {
+  await test("B9 思考程度按钮文案（v3.54.2 composeThinkButton）：「模型名-思考挡」常显=用户例 GLM 5.3 Flash-low（v3.56.0 bug⑥ 前缀）——顶行弹窗不再承载此格式", () => {
     const btn = sandbox.__acpSmoke.composeThinkButton;
     const CASES = [
       // 主体形态（用户例）：glm-5.3-flash:cloud → GLM 5.3（尾巴不显示）+ 挡位 - 连接
-      ["ssh", "glm-5.3-flash:cloud", "automatic", "low", "GLM 5.3-low"],
-      ["ssh", "glm-5.3-flash:cloud", "automatic", "off", "GLM 5.3"], // 默认挡不加字（无 - 尾）
-      ["cloud", "glm-5.3-flash:cloud", "automatic", "eco", "GLM 5.3-eco"],
-      ["cloud", "glm-5.3-flash:cloud", "automatic", "medium", "GLM 5.3-middle"],
-      ["cloud", "glm-5.3-flash:cloud", "automatic", "high", "GLM 5.3-high"],
-      ["cloud", "glm-5.3-flash:cloud", "automatic", "ultra", "GLM 5.3-ultra"],
-      ["cloud", "glm-5.3-flash:cloud", "automatic", "max", "GLM 5.3-max"],
+      ["ssh", "glm-5.3-flash:cloud", "automatic", "low", "GLM 5.3 Flash-low"],
+      ["ssh", "glm-5.3-flash:cloud", "automatic", "off", "GLM 5.3 Flash"], // 默认挡不加字（无 - 尾）
+      ["cloud", "glm-5.3-flash:cloud", "automatic", "eco", "GLM 5.3 Flash-eco"],
+      ["cloud", "glm-5.3-flash:cloud", "automatic", "medium", "GLM 5.3 Flash-middle"],
+      ["cloud", "glm-5.3-flash:cloud", "automatic", "high", "GLM 5.3 Flash-high"],
+      ["cloud", "glm-5.3-flash:cloud", "automatic", "ultra", "GLM 5.3 Flash-ultra"],
+      ["cloud", "glm-5.3-flash:cloud", "automatic", "max", "GLM 5.3 Flash-max"],
       // 工作模式/连接方式不进按钮文案（参数仍在=调用点闭包形态统一）
-      ["ssh", "glm-5.3-flash:cloud", "regular", "high", "GLM 5.3-high"],
-      ["ssh", "glm-5.3-flash:cloud", "eco", "low", "GLM 5.3-low"],
-      ["local", "glm-5.3-flash:cloud", "custom-mode", "medium", "GLM 5.3-middle"],
+      ["ssh", "glm-5.3-flash:cloud", "regular", "high", "GLM 5.3 Flash-high"],
+      ["ssh", "glm-5.3-flash:cloud", "eco", "low", "GLM 5.3 Flash-low"],
+      ["local", "glm-5.3-flash:cloud", "custom-mode", "medium", "GLM 5.3 Flash-middle"],
       // 转写家族：qwen 参数量级原样小写 b / deepseek 纯名大写 / kimi K2
       ["ssh", "qwen2.5-72b-instruct", "regular", "low", "QWEN2.5 72b-low"],
       ["local", "deepseek-chat", "custom-mode", "high", "DEEPSEEK CHAT-high"],

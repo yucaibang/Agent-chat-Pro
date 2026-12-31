@@ -35,6 +35,38 @@ let automaticTools = false;
 let currentConnectionMode = "ssh";
 let currentLocalEngine = "claude";  // 本机模式引擎（v3.13.0）：claude / atomcode / custom
 
+// ── v3.56.0（UI②+⑩）：统一线性 SVG 图标系统——功能按钮的表情符号（🎤🧩🛡✂⚙️🔄🔍⚡＋）替换为
+// 与既有 .send-icon 同源的 stroke 线性图标（fill:none/stroke:currentColor/1.5px/round caps/joins，
+// viewBox 0 0 16 16）。index.html 静态按钮内嵌同一份路径（本表为 JS 动态恢复文案的唯一来源，
+// 两处形状逐字节同步——改图标必须两处同改）。消息正文里的语义 emoji（⚠️✅ 等）不在此列，保持原样。
+const LINEAR_ICON_BODY = {
+  mic: '<rect x="6" y="1.8" width="4" height="7.5" rx="2"/><path d="M3.8 6.8a4.2 4.2 0 0 0 8.4 0"/><path d="M8 11v2.7"/><path d="M5.6 13.7h4.8"/>',
+  plus: '<path d="M8 3.2v9.6"/><path d="M3.2 8h9.6"/>',
+  puzzle: '<rect x="2.2" y="9.2" width="5" height="4.4" rx="1.1"/><rect x="8.8" y="9.2" width="5" height="4.4" rx="1.1"/><rect x="5.5" y="2.4" width="5" height="4.4" rx="1.1"/>',
+  shield: '<path d="M8 1.8l5 2v3.9c0 3.3-2.1 5.5-5 6.5-2.9-1-5-3.2-5-6.5V3.8z"/>',
+  scissors: '<circle cx="4.6" cy="3.9" r="1.8"/><circle cx="4.6" cy="12.1" r="1.8"/><path d="M6.1 5.3 13 12.2"/><path d="M6.1 10.7 13 3.8"/>',
+  sliders: '<path d="M2.5 4.6h11"/><path d="M2.5 8h11"/><path d="M2.5 11.4h11"/><circle cx="6" cy="4.6" r="1.4"/><circle cx="10" cy="8" r="1.4"/><circle cx="5.2" cy="11.4" r="1.4"/>',
+  chatplus: '<path d="M2.5 5.2A2.7 2.7 0 0 1 5.2 2.5h5.6a2.7 2.7 0 0 1 2.7 2.7v3.6a2.7 2.7 0 0 1-2.7 2.7H8.3L5.1 13.8v-2.3A2.7 2.7 0 0 1 2.5 8.8Z"/><path d="M8 5.4v3.6"/><path d="M6.2 7.2h3.6"/>',
+  panel: '<rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M6 2.5v11"/>',
+  clock: '<circle cx="8" cy="8" r="5.8"/><path d="M8 4.6V8l2.4 1.5"/>',
+  search: '<circle cx="7" cy="7" r="4.4"/><path d="M10.2 10.2 13.6 13.6"/>',
+  searchcheck: '<circle cx="7" cy="7" r="4.4"/><path d="M10.2 10.2 13.6 13.6"/><path d="M5.2 7.1l1.2 1.2 2.2-2.4"/>',
+  refresh: '<path d="M13.2 8a5.2 5.2 0 1 1-1.6-3.75"/><path d="M13.4 1.8v3h-3"/>',
+  archive: '<rect x="2" y="2.5" width="12" height="3.4" rx="1"/><path d="M3.2 5.9v6.6a1.6 1.6 0 0 0 1.6 1.6h6.4a1.6 1.6 0 0 0 1.6-1.6V5.9"/><path d="M6.5 9.4h3"/>',
+  bolt: '<path d="M8.8 1.5 3.5 9h3.4l-.7 5.5L11.5 7H8.1Z"/>'
+};
+
+/** 线性图标内联 SVG（动态恢复按钮文案用；与 index.html 静态内嵌同源） */
+function iconSvg(name, size = 14) {
+  return `<svg class="lini" viewBox="0 0 16 16" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LINEAR_ICON_BODY[name] || ""}</svg>`;
+}
+
+/** 按钮「图标+文字」统一恢复点（innerHTML；textContent 恢复会抹掉内嵌图标，全走本函数） */
+function setButtonIconLabel(button, iconName, text, size = 14) {
+  if (!button) return;
+  button.innerHTML = `${iconSvg(iconName, size)}<span>${text}</span>`;
+}
+
 /** 本机引擎显示名（不含"本机"前缀） */
 function localEngineLabel() {
   if (currentConnectionMode !== "local") return "Claude";
@@ -840,9 +872,11 @@ function resetStreamingTokens() {
 }
 
 // ── 上下文进度条（v3.10.0）──
+// v3.56.0（bug4 用户疑问「什么叫做上下文能到 15M」）：M 档改两位小数——「1.5M」在进度条小字号下
+// 小数点不可辨，曾被误读成「15M」；「1.50M」/「15.0M」两种形态一眼可分辨。K 档保持一位。
 function formatCompactNumber(value) {
   const n = Number(value) || 0;
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n % 1_000_000 === 0 ? 0 : 1)}M`;
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n % 1_000_000 === 0 ? 0 : 2)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(n % 1_000 === 0 ? 0 : 1)}K`;
   return String(n);
 }
@@ -880,11 +914,16 @@ function renderContextBar() {
     percentEl.classList.remove("warn", "danger");
   }
   const parts = [];
-  if (contextTokens) parts.push(`上下文 ${formatCompactNumber(contextTokens)}${limit ? ` / ${formatCompactNumber(limit)}` : ""}`);
-  if (!contextTokens && total) parts.push(`累计 ${formatCompactNumber(total)}`);
+  // v3.56.0（bug4）：文案语义化——「上下文 / 模型窗口」两个量词点明含义，并加悬停解释
+  if (contextTokens) parts.push(`上下文 ${formatCompactNumber(contextTokens)} tokens${limit ? ` / 模型窗口 ${formatCompactNumber(limit)}` : ""}`);
+  if (!contextTokens && total) parts.push(`累计输出 ${formatCompactNumber(total)} tokens`);
   // v3.40.0（ChatGPT UX 方案）：≥85% 主动预警——90% 起危险色已是强信号，此处在其之前给出下一步（自动压缩/新开对话）
   if (percent >= 85 && percent < 90) parts.push("上下文接近上限——建议开启自动压缩或新开对话");
   detailEl.textContent = parts.join(" · ");
+  // v3.56.0（bug4）：悬停完整解释——「上下文占用 X / 模型窗口 Y」各数什么口径，鼠标放上去一眼看懂
+  detailEl.title = "上下文 = 本对话当前送入模型的 token 总量（AI 每轮实际能读到的全部内容，含历史消息与工具结果）；"
+    + "模型窗口 = 该模型单轮接纳上限（云端由用量事件回报，SSH/本机由 CLI 回报）。「上下文 1.50M」读作一点五 M，不是十五 M。"
+    + "占用过高时点「✂ 压缩」或开启自动压缩即可降回低位。";
 }
 
 function resetContextBar() {
@@ -894,8 +933,29 @@ function resetContextBar() {
   renderContextBar();
 }
 
+// ── v3.56.0（新功能①+②）：空态落地页收口（输入栏居中 + 欢迎语随机/时段）──
+// 判定以 #empty-state 的 hidden 为准（loadConversation/setWorkspace/addMessage 的既有显隐逻辑全部复用）。
+function updateEmptyLanding() {
+  const empty = elements.empty || document.querySelector("#empty-state");
+  const main = empty?.closest(".main");
+  if (!empty || !main) return;
+  const centered = !empty.hidden && !elements.composer?.classList?.contains("group-mode"); // 群聊布局（工具栏/成员牌）不启用居中形态，零回归面
+  main.classList.toggle("composer-centered", centered);
+  if (!centered) return;
+  // 空态欢迎语：日常两选一；早上（5~11 时）合并早组四选一；深夜（22~5 时）合并夜组四选一（用户令）
+  const greetingEl = empty.querySelector("h2");
+  if (!greetingEl) return;
+  const hour = new Date().getHours();
+  const base = ["今天我们干什么？", "我们从哪开始？"];
+  const morning = ["hi! 早起的鸟儿", "这么早？还是你吗？"];
+  const night = ["hi！夜猫子", "还在挣？干完睡觉！"];
+  const pool = hour >= 5 && hour < 11 ? base.concat(morning) : (hour >= 22 || hour < 5 ? base.concat(night) : base);
+  greetingEl.textContent = pool[Math.floor(Math.random() * pool.length)];
+}
+
 function addMessage(kind, text = "", meta = {}) {
   elements.empty.hidden = true;
+  updateEmptyLanding(); // v3.56.0：首条消息即刻退出居中形态
   const item = document.createElement("article");
   item.className = `message ${kind}`;
   // v3.35.6 群聊：成员名牌 header（assistant 消息带 meta.agent 时渲染 @成员名 + 类型徽章；
@@ -2697,6 +2757,7 @@ async function loadConversation(id) {
     setConnection(`群聊仍在后台处理中（${groupLiveForConversation.length} 位成员），输出结束后自动完成`, "connected");
   }
   elements.empty.hidden = conversation.messages.length > 0 || streamingOngoing;
+  updateEmptyLanding(); // v3.56.0（新功能①+②）：空对话=输入栏居中+欢迎语刷新
   if (streamingOngoing) {
     setConnection(`${streamingConnectionMode === "cloud" ? "云端 AI" : streamingConnectionMode === "local" ? `本机 ${localEngineLabel()}` : " SSH"}仍在处理此对话，输出结束后自动完成`, "connected");
   } else {
@@ -3207,6 +3268,7 @@ async function setWorkspace(workspaceId) {
   onPromptInputChanged();
   elements.messages.replaceChildren();
   elements.empty.hidden = false;
+  updateEmptyLanding(); // v3.56.0（新功能①+②）：工作区首页=居中形态+欢迎语
   const label = `${streamingConnectionMode === "cloud" ? "云端 AI" : streamingConnectionMode === "local" ? "本机" : "SSH"}任务仍在后台处理 · 已切换工作区`;
   setConnection(activeId && hadOpenConversation && streamingConversationId ? label : "新对话，等待发送", "connected");
   currentWorkspace = next;
@@ -4618,7 +4680,7 @@ document.querySelector("#cloud-fetch-models")?.addEventListener("click", async (
     resultEl.textContent = `⚠️ 拉取失败：${error?.message || error}`;
   } finally {
     button.disabled = false;
-    button.textContent = "🔄 拉取";
+    setButtonIconLabel(button, "refresh", "拉取", 13); // v3.56.0（UI②）
   }
 });
 
@@ -4733,19 +4795,20 @@ document.querySelector("#cloud-sandbox-status")?.addEventListener("click", async
   }
 });
 
-// ── 上下文压缩按钮（v3.10.0）──
+// ── 上下文压缩按钮（v3.10.0；v3.56.0 云端放行——无 CLI 会话改走主进程摘要压缩路）──
 document.querySelector("#context-compact")?.addEventListener("click", async () => {
   const button = document.querySelector("#context-compact");
   if (!button || button.disabled) return;
-  if (!sessionId) {
+  const cloudMode = currentConnectionMode === "cloud";
+  if (!sessionId && !cloudMode) {
     setConnection("当前对话还没有会话记录（先发一条消息），无法压缩。", "error");
     return;
   }
   button.disabled = true;
   button.classList.add("compacting");
-  button.textContent = "✂ 压缩中…";
+  setButtonIconLabel(button, "scissors", "压缩中…", 13); // v3.56.0（UI②）
   try {
-    const result = await window.agentChatPro.compactContext({ sessionId, conversationId, instruction: "" });
+    const result = await window.agentChatPro.compactContext({ sessionId: cloudMode ? "" : sessionId, conversationId, instruction: "" });
     // v3.47.0 Bug①修复：同一轮压缩的终态文案最多弹一遍——先到者定案。
     // 事件流（push 线）天然更早，若已弹过终态（compactPromptSettled=true）此处一律静默，
     // 不再由 IPC 返回值弹第二遍（原形态弹完「完成」又被「未完成」覆盖的双文案根因之一）。
@@ -4766,7 +4829,7 @@ document.querySelector("#context-compact")?.addEventListener("click", async () =
   } finally {
     button.disabled = false;
     button.classList.remove("compacting");
-    button.textContent = "✂ 压缩";
+    setButtonIconLabel(button, "scissors", "压缩", 13); // v3.56.0（UI②）
   }
 });
 
@@ -5168,13 +5231,50 @@ document.querySelector("#attach").addEventListener("click", () => elements.fileP
 // 云端转录端点（智谱/硅基流动/OpenAI，密钥用连接设置已保存的云配置，零新增配置）。
 const voiceButton = document.querySelector("#voice");
 const VOICE_DEFAULT_PLACEHOLDER = elements.prompt?.placeholder || "给 Agent 发消息…（Enter 发送，Shift + Enter 换行）";
-let voiceSession = null; // { stream, audioContext, source, processor, chunks, sampleRate, startedAt, timer, maxSeconds }
+let voiceSession = null; // { stream, audioContext, source, processor, chunks, sampleRate, startedAt, timer, maxSeconds, levels }
+
+// ── v3.56.0（bug1）：录音可视化条驱动（波形+时长）──
+// 原形态录音只有按钮文字变化（■ 停止），说话零反馈（用户实锤「无法显示录影内容」）。
+// 波形条 = ScriptProcessor 帧音量（RMS）滚动缓冲驱动；时长随录音检查定时器刷新。
+const voiceVisualizer = document.querySelector("#voice-visualizer");
+const voiceWaveBox = document.querySelector("#voice-wave");
+const voiceTimeLabel = document.querySelector("#voice-time");
+const VOICE_VISUALIZER_BARS = 28; // 波形条根数（levels 滚动窗口等长，新值靠右生长）
+let voiceVisualizeRaf = 0;
+
+function voiceVisualizerShow() {
+  if (!voiceVisualizer || !voiceWaveBox) return;
+  if (!voiceWaveBox.childElementCount) {
+    for (let i = 0; i < VOICE_VISUALIZER_BARS; i++) voiceWaveBox.appendChild(document.createElement("i"));
+  }
+  voiceVisualizer.hidden = false;
+}
+
+function voiceVisualizerHide() {
+  if (voiceVisualizeRaf) { cancelAnimationFrame(voiceVisualizeRaf); voiceVisualizeRaf = 0; }
+  if (voiceVisualizer) voiceVisualizer.hidden = true;
+}
+
+function renderVoiceWave() {
+  if (!voiceSession || !voiceWaveBox) return;
+  const bars = voiceWaveBox.children;
+  const levels = voiceSession.levels;
+  const windowStart = Math.max(0, (levels?.length || 0) - bars.length);
+  for (let i = 0; i < bars.length; i++) {
+    // 新采样靠右：右对齐窗口，右侧=实时音量，左侧=历史拖尾（不足窗口时左侧保持底噪形态）
+    const level = levels[windowStart + i] || 0;
+    // RMS 实际说话多在 0.01~0.3，×6 增益后钳到 9%~100% 显示区间
+    const percent = Math.min(100, Math.max(9, (level * 6 + 0.04) * 100));
+    bars[i].style.height = `${percent.toFixed(0)}%`;
+  }
+  voiceVisualizeRaf = requestAnimationFrame(renderVoiceWave);
+}
 
 function voiceIdle() {
   if (!voiceButton) return;
   voiceButton.classList.remove("recording", "working");
   voiceButton.disabled = false;
-  voiceButton.textContent = "🎤 听说";
+  setButtonIconLabel(voiceButton, "mic", "听说"); // v3.56.0（UI②）
 }
 // 失败提示短暂写进输入栏 placeholder（10 秒后还原，或用户重新点「听说」前一直可见）
 let voiceTipTimer = null;
@@ -5300,19 +5400,34 @@ async function startVoiceInput() {
       const chunks = [];
       processor.onaudioprocess = (event) => {
         // 直接持有拷贝，onaudioprocess 的复用缓冲会被内部回收写穿
-        chunks.push(new Float32Array(event.inputBuffer.getChannelData(0)));
+        const channel = new Float32Array(event.inputBuffer.getChannelData(0));
+        chunks.push(channel);
+        // v3.56.0（bug1）：帧 RMS 滚动入可视化缓冲（波形条驱动数据；voiceSession 析构前恒存在）
+        let sum = 0;
+        for (const v of channel) sum += v * v;
+        if (voiceSession) {
+          voiceSession.levels.push(Math.sqrt(sum / channel.length));
+          if (voiceSession.levels.length > VOICE_VISUALIZER_BARS) voiceSession.levels.shift();
+        }
       };
       source.connect(processor);
       processor.connect(audioContext.destination); // ScriptProcessor 不连 destination 不出回调
       const sampleRate = audioContext.sampleRate;
       const maxSeconds = Math.max(5, Math.min(Number(info.maxSeconds) || 60, 300));
-      voiceSession = { stream, audioContext, source, processor, chunks, sampleRate, startedAt: Date.now(), timer: 0, maxSeconds };
+      voiceSession = { stream, audioContext, source, processor, chunks, sampleRate, startedAt: Date.now(), timer: 0, maxSeconds, levels: [] };
       voiceButton.classList.add("recording");
-      voiceButton.textContent = "■ 停止";
+      voiceButton.textContent = "■ 停止"; /* v3.56.0：■ 停止符号态（非功能图标，保持文字） */
+      // v3.56.0（bug1）：可视化条显示 + 波形动画启动（说话时波形实时起伏、时长每 250ms 前进）
+      voiceVisualizerShow();
+      if (voiceVisualizeRaf) cancelAnimationFrame(voiceVisualizeRaf);
+      voiceVisualizeRaf = requestAnimationFrame(renderVoiceWave);
       clearTimeout(voiceTipTimer); // 录音提示接管：上一条失败提示的 10s 定时器不能再把「正在听说…」清回默认（v3.45.2）
       if (elements.prompt) elements.prompt.placeholder = `正在听说…说完点「停止」结束（最长 ${maxSeconds} 秒，Esc 取消）`;
       voiceSession.timer = setInterval(() => {
-        if (voiceSession && (Date.now() - voiceSession.startedAt) / 1000 >= voiceSession.maxSeconds) stopVoiceInput(true);
+        if (!voiceSession) return;
+        const elapsed = (Date.now() - voiceSession.startedAt) / 1000;
+        if (voiceTimeLabel) voiceTimeLabel.textContent = `${elapsed.toFixed(1)}s`;
+        if (elapsed >= voiceSession.maxSeconds) stopVoiceInput(true);
       }, 250);
     } catch (error) {
       // AudioContext/连接器构造失败：麦克风流必须收掉，否则录音灯常亮 + 流泄漏（v3.45.2）
@@ -5331,6 +5446,7 @@ async function stopVoiceInput(commit) {
   if (!session) return;
   const elapsedSeconds = (Date.now() - session.startedAt) / 1000;
   voiceTeardown();
+  voiceVisualizerHide(); // v3.56.0（bug1）：录音结束/取消/进入识别态都收起可视化条
   voiceButton.classList.remove("recording");
   if (!commit) {
     if (elements.prompt) elements.prompt.placeholder = VOICE_DEFAULT_PLACEHOLDER;
@@ -5347,7 +5463,7 @@ async function stopVoiceInput(commit) {
   const audioBase64 = voiceBytesToBase64(wavBytes);
   voiceButton.classList.add("working");
   voiceButton.disabled = true;
-  voiceButton.textContent = "…识别中";
+  setButtonIconLabel(voiceButton, "mic", "识别中"); // v3.56.0（UI②）
   if (elements.prompt) elements.prompt.placeholder = "正在识别语音…";
   try {
     const result = await window.agentChatPro.voiceTranscribe({ audioBase64, seconds: elapsedSeconds });
@@ -5480,24 +5596,36 @@ const THINK_LEVEL_EN = { eco: "eco", off: "", low: "low", medium: "middle", high
 // 恢复原形态（v3.25.1 连接•模型 英标体系），该格式**只**保留在思考程度常显按钮上（composeThinkButton）。
 // v3.54.4（用户令 2026-12-20 装机复验「kimi 3.1 Pro→kimi 3.1 尾档词被吃」）：数字段之后的截断规则
 // 补档位词白名单——pro/plus/ultra/max/mini/air/lite/nano/turbo/chat/thinking 保留（kimi-3.1-pro →
-// Kimi 3.1 Pro、gpt-5.4-mini → GPT 5.4 Mini）；未列词（flash/fast 等速度载体词+首遇即断后续段）
-// 维持 v3.54.1 丢弃语义（glm-5.3-flash:cloud → GLM 5.3、grok-4-fast → GROK 4、glm-4.7-flash → GLM 4.7）。
-const THINK_NAME_TAIL_KEEP = new Set(["pro", "plus", "ultra", "max", "mini", "air", "lite", "nano", "turbo", "chat", "thinking"]);
+// Kimi 3.1 Pro、gpt-5.4-mini → GPT 5.4 Mini）；
+// v3.56.0（用户令 2027-01-01「我怀疑你跟 flash 这个单词有仇——GLM 5.3 flash → GLM 5.3，其余后缀都没问题」）：
+// flash/fast 从「载体词丢弃」移入白名单（glm-5.3-flash:cloud → GLM 5.3 Flash、grok-4-fast → GROK 4 Fast）。
+// 同批修正 v3.54.4 的注释与实现不符：白名单续接词按官方品牌形态转 **title case**（Pro/Mini/Flash——
+// 注释本就写「Kimi 3.1 Pro」「GPT 5.4 Mini」，实现却走了纯字母段全大写 renderSeg →「KIMI 3.1 PRO」）；
+// 仅数字段之后续接的白名单词走 title case，段内含数字形态（qwen2.5 等）与无数字纯名（deepseek-chat
+// 全大写）路径不受影响。
+const THINK_NAME_TAIL_KEEP = new Set(["pro", "plus", "ultra", "max", "mini", "air", "lite", "nano", "turbo", "chat", "thinking", "flash", "fast"]);
 const formatThinkModelName = (raw) => {
   const s = String(raw || "").trim();
   if (!s) return "";
   const segments = s.split(/[-_\s:]+/).filter(Boolean);
   const lastNumberIdx = segments.reduce((acc, seg, i) => (/\d/.test(seg) ? i : acc), -1);
   const kept = lastNumberIdx >= 0 ? segments.slice(0, lastNumberIdx + 1) : segments;
+  const tailTitleCase = new Set();
   if (lastNumberIdx >= 0) {
     for (let i = lastNumberIdx + 1; i < segments.length; i++) {
-      if (THINK_NAME_TAIL_KEEP.has(segments[i].toLowerCase())) kept.push(segments[i]);
-      else break; // 未列词（载体尾巴）→ 首遇即断，维持 v3.54.1 截断语义
+      if (THINK_NAME_TAIL_KEEP.has(segments[i].toLowerCase())) {
+        // 白名单续接词：转写阶段走 title case（官方品牌形态），不再回全大写
+        tailTitleCase.add(segments[i].toLowerCase());
+        kept.push(segments[i]);
+      } else break; // 未列词（载体尾巴）→ 首遇即断，维持 v3.54.1 截断语义
     }
   }
   const renderSeg = (seg) => {
     const idx = seg.search(/\d/);
-    if (idx < 0) return seg.toUpperCase(); // 纯字母段 → 全大写
+    if (idx < 0) {
+      if (tailTitleCase.has(seg.toLowerCase())) return seg.charAt(0).toUpperCase() + seg.slice(1).toLowerCase(); // 白名单档位词 → Title Case（Pro/Mini/Flash）
+      return seg.toUpperCase(); // 纯字母段 → 全大写
+    }
     const numMatch = seg.slice(idx).match(/^[\d.]+/);
     const head = seg.slice(0, idx).toUpperCase(); // 数字之前的字母 → 大写
     const tail = seg.slice(idx + numMatch[0].length); // 数字之后的字母 → 保持原样
@@ -6213,7 +6341,23 @@ async function refreshComposerModePopup() {
       { const thinkBtnCloudTop = document.querySelector("#think-level-trigger"); if (thinkBtnCloudTop) thinkBtnCloudTop.textContent = composeThinkButton("cloud", model, currentModeId, active.id); } // v3.54.2 按钮同步（挡位解出态）
       renderMeta(active, Boolean(choice));
       slider.oninput = () => { renderSliderTheme(slider, levels); syncMarkActive(ticksRow, levelsRow, Number(slider.value)); modelEl.textContent = composeThinkTop("cloud", model, currentModeId, levels[Number(slider.value)].id); const thinkBtnCloudInput = document.querySelector("#think-level-trigger"); if (thinkBtnCloudInput) thinkBtnCloudInput.textContent = composeThinkButton("cloud", model, currentModeId, levels[Number(slider.value)].id); };
-      slider.onchange = () => { applyChoice(levels[Number(slider.value)].id); maybeShowThinkEgg(levels, Number(slider.value)); };
+      // v3.56.0 修复：落档前补检反向顺序警告（先完全权限再拉满也弹）——取消=回弹 change 前挡位
+      let prevThinkCloudIdx = Number(slider.value);
+      slider.onchange = async () => {
+        const idx = Number(slider.value);
+        const ok = await confirmThinkingAtTop(levels, idx, prevThinkCloudIdx, (p) => {
+          slider.value = String(p);
+          renderSliderTheme(slider, levels);
+          syncMarkActive(ticksRow, levelsRow, p);
+          modelEl.textContent = composeThinkTop("cloud", model, currentModeId, levels[p].id);
+          const thinkBtnRevert = document.querySelector("#think-level-trigger");
+          if (thinkBtnRevert) thinkBtnRevert.textContent = composeThinkButton("cloud", model, currentModeId, levels[p].id);
+        });
+        if (!ok) return;
+        prevThinkCloudIdx = idx;
+        applyChoice(levels[idx].id);
+        maybeShowThinkEgg(levels, idx);
+      };
     } else {
       // SSH / 本机 claude 引擎：挡位=会话偏好（settings.thinkingChoices.ssh[工作模式]），
       // 未调整时用模式默认挡位（内置三模式 none/medium/none 继续生效）
@@ -6273,7 +6417,23 @@ async function refreshComposerModePopup() {
       const sshLevels = (snapshot.thinkingChoices || {}).ssh || {};
       renderMeta(active, Object.keys(sshLevels).some((key) => String(sshLevels[key] || "").trim()));
       slider.oninput = () => { renderSliderTheme(slider, levels); syncMarkActive(ticksRow, levelsRow, Number(slider.value)); modelEl.textContent = stampTop(modeModel || (thinkModelCache && thinkModelCache.model) || "", levels[Number(slider.value)].id); syncThinkButtonSsh(modeModel || (thinkModelCache && thinkModelCache.model) || "", levels[Number(slider.value)].id); };
-      slider.onchange = () => { applyChoice(levels[Number(slider.value)].id); maybeShowThinkEgg(levels, Number(slider.value)); };
+      // v3.56.0 修复：SSH/本机路同款反向顺序补检（同 cloud 分支）
+      let prevThinkSshIdx = Number(slider.value);
+      slider.onchange = async () => {
+        const idx = Number(slider.value);
+        const revertModel = modeModel || (thinkModelCache && thinkModelCache.model) || "";
+        const ok = await confirmThinkingAtTop(levels, idx, prevThinkSshIdx, (p) => {
+          slider.value = String(p);
+          renderSliderTheme(slider, levels);
+          syncMarkActive(ticksRow, levelsRow, p);
+          modelEl.textContent = stampTop(revertModel, levels[p].id);
+          syncThinkButtonSsh(revertModel, levels[p].id);
+        });
+        if (!ok) return;
+        prevThinkSshIdx = idx;
+        applyChoice(levels[idx].id);
+        maybeShowThinkEgg(levels, idx);
+      };
     }
   };
 
@@ -6530,6 +6690,23 @@ if (window.agentChatPro.onTaskSchedulerActivated) {
 elements.filePicker.addEventListener("change", () => { addFiles(elements.filePicker.files); elements.filePicker.value = ""; });
 elements.composer.addEventListener("dragover", (event) => event.preventDefault());
 elements.composer.addEventListener("drop", (event) => { event.preventDefault(); addFiles(event.dataTransfer.files); });
+// ── v3.56.0（新功能④）：Ctrl+C / Ctrl+V 粘贴上传——粘贴板里的文件/截图直接进附件列
+// （与拖拽同一条 addFiles 链：30MB 单件上限 / 10 件上限 / 附件 chips 渲染全复用）。
+// 只在剪贴板确有文件条目时 preventDefault——纯文本/富文本粘贴（贴字进输入框）行为完全不变。
+elements.prompt.addEventListener("paste", (event) => {
+  const items = event.clipboardData?.items;
+  if (!items) return;
+  const pasted = [];
+  for (const item of items) {
+    if (item.kind !== "file") continue;
+    const file = item.getAsFile();
+    if (file) pasted.push(file);
+  }
+  if (pasted.length) {
+    event.preventDefault();
+    addFiles(pasted);
+  }
+});
 elements.prompt.addEventListener("keydown", (event) => {
   // v3.40.0：@ 成员浮层打开时接管四键——↑↓ 导航 / Enter、Tab 选中（不误触发送）/ Esc 关闭
   if (atPopoverState.open && ["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(event.key)) {
@@ -6554,20 +6731,40 @@ window.addEventListener("focus", () => requestAnimationFrame(() => focusPrompt()
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") requestAnimationFrame(() => focusPrompt());
 });
+// v3.56.0 修复（用户令 bug2「偶尔在 AI 工作/输出时，无法动输入栏任何按钮」）：单聊流式渲染合帧。
+// 实锤=旧版每条 delta 直写 DOM（textContent +=）+estimateTokens+updateTokenDisplay+滚动跟随——
+// 长输出高频把主线程打满，输入栏点击/弹层开合间歇性点不动（群聊线 v3.35.6 已有 24ms 合帧
+// enqueueGroupDelta，单聊漏同款管线）。修=同款形态：delta 只入缓冲，≤24ms 合帧一次 DOM 写
+// （滚动跟随仅在缓冲时点判定贴底；后台轮照常积累不拉扯当前视图——v3.15.1 红线对偶保留）。
+let singleDeltaTimer = null;
+const singleDeltaBuffer = new Map(); // id → { text, scroll }
+function enqueueSingleDelta(id, text) {
+  const entry = singleDeltaBuffer.get(id) || { text: "", scroll: false };
+  entry.text += String(text || "");
+  if (streamingConversationId === conversationId && isNearBottom()) entry.scroll = true;
+  singleDeltaBuffer.set(id, entry);
+  if (singleDeltaTimer) return;
+  singleDeltaTimer = setTimeout(() => {
+    singleDeltaTimer = null;
+    for (const [deltaId, buf] of singleDeltaBuffer.entries()) {
+      singleDeltaBuffer.delete(deltaId);
+      const answer = messages.get(deltaId);
+      if (!answer) continue;
+      const content = answer.querySelector(".message-content");
+      if (content) content.textContent += buf.text;
+      if (buf.scroll) elements.messages.scrollTop = elements.messages.scrollHeight;
+      // 实时估算流式 token（合帧批量同口径；仅当前显示的对话计账——后台任务不挪用当前对话的计量）
+      if (streamingConversationId === conversationId) {
+        streamingTokens += estimateTokens(buf.text);
+        updateTokenDisplay();
+      }
+    }
+  }, 24);
+}
 window.agentChatPro.onDelta(({ id, text }) => {
-  const answer = messages.get(id);
-  if (!answer) return;
-  // v3.35.6：群轮走专用通道（chat:group-delta → onGroupDelta；单聊 delta 见下方群轮过滤）
+  // v3.35.6：群轮走专用通道（chat:group-delta → onGroupDelta；单聊 delta 合帧缓冲）
   if (groupTurnsLive.has(id)) return;
-  answer.querySelector(".message-content").textContent += text;
-  // v3.15.1：仅当进行中任务属于当前显示的对话才刷新 token 计数与滚动（后台任务不挪用当前对话的计量）
-  if (streamingConversationId === conversationId) {
-    // v3.15.0 智能滚动：仅当用户停在底部附近才跟随，上滚看历史不再被拉回
-    if (isNearBottom()) elements.messages.scrollTop = elements.messages.scrollHeight;
-    // 实时估算流式 token
-    streamingTokens += estimateTokens(text);
-    updateTokenDisplay();
-  }
+  if (messages.get(id)) enqueueSingleDelta(id, text);
 });
 window.agentChatPro.onChatEvent((event) => {
   // v3.42.0 修复①：群轮「启动即返」两事件（主进程编排层直发，均不挂任何气泡 id 判断链）——
@@ -6745,9 +6942,10 @@ function handleCompactEvent(event) {
     if (button) {
       button.disabled = true;
       button.classList.add("compacting");
-      button.textContent = "✂ 压缩中…";
+      setButtonIconLabel(button, "scissors", "压缩中…", 13); // v3.56.0（UI②）
     }
-    setConnection("正在压缩上下文（发送 /compact）…", "");
+    // v3.56.0 文案通用化：云端走摘要压缩（无 /compact），SSH/本机才是 CLI 命令——不再写死 /compact
+    setConnection("正在压缩上下文…", "");
   } else if (event.phase === "boundary") {
     // 压缩边界：用 postTokens 覆盖上下文占用
     if (Number(event.postTokens) > 0) contextTokens = Number(event.postTokens);
@@ -6761,7 +6959,7 @@ function handleCompactEvent(event) {
     if (button) {
       button.disabled = false;
       button.classList.remove("compacting");
-      button.textContent = "✂ 压缩";
+      setButtonIconLabel(button, "scissors", "压缩", 13); // v3.56.0（UI②）
     }
     if (settled) return; // 已有终态文案在牌上——重复 finished/翻案事件不得覆盖
     if (event.success === true) {
@@ -7010,6 +7208,23 @@ function showPermissionWarningDialog() {
     try { dialog.showModal(); } catch { resolve(false); }
   });
 }
+
+// v3.56.0 修复（用户令 bug3「只检测'思考拉满后调权限'不检测'先完全权限再思考拉满'」）：
+// 警告补检反向顺序——旧版唯一检测点在 applyWorkModeChoice（先拉满再切完全权限才弹），
+// 「先切完全权限→再拖思考拉满」直接落档零警告。补检=单聊两处滑条落档 handler
+// （cloud/SSH）在「最高挡 + 当前完全权限」时弹同一 permission-warning-dialog；
+// 确认=照常落档，取消=滑条回弹 change 前挡位（轨道/顶行/常显按钮同步还原）。
+// 群聊逐成员滑条无工作模式联动语义，不加检（群发带 workModeId 走群发忙闸另有收口）。
+const isAutomaticWorkMode = () => String(currentModeId || "") === "automatic";
+const confirmThinkingAtTop = async (levels, idx, prevIdx, revert) => {
+  if (levels.length && idx === levels.length - 1 && isAutomaticWorkMode()) {
+    const confirmed = await showPermissionWarningDialog();
+    if (confirmed) return true;
+    if (typeof revert === "function") revert(Math.min(Math.max(Number(prevIdx) || 0, 0), levels.length - 1));
+    return false;
+  }
+  return true;
+};
 
 async function applyWorkModeChoice(mode) {
   // v3.54.0（用户令）：「思考程度最高+完全权限」组合 → 图2 式警告弹窗，确认才落档
@@ -7413,7 +7628,7 @@ document.querySelector("#n2n-deploy-run")?.addEventListener("click", async () =>
   } finally {
     n2nDeployRunning = false;
     button.disabled = false;
-    button.textContent = "⚡ 一键部署";
+    setButtonIconLabel(button, "bolt", "一键部署"); // v3.56.0（UI②）
   }
 });
 
@@ -7481,27 +7696,30 @@ window.agentChatPro.onNetworkStatusChange((event) => {
 // ── 主题切换 ──────────────────────────────────
 
 function applyTheme(theme) {
+  // v3.56.0（新功能③）：新增 newyear（新年红）——主题值经 saveSettings.theme 直通持久化
   document.documentElement.setAttribute("data-theme", theme);
-  // 更新外观面板中的主题按钮状态
-  document.querySelector("#theme-dark")?.classList.toggle("active", theme === "dark");
-  document.querySelector("#theme-light")?.classList.toggle("active", theme === "light");
-  // 更新毛玻璃 RGB 值（深色/浅色不同底色）
+  // 更新外观面板中的主题按钮状态（遍历三态，暗色表为兜底原值）
+  document.querySelectorAll("#appearance-dialog [data-theme-value]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.themeValue === theme);
+  });
+  // 更新毛玻璃 RGB 值（深色/浅色/新年红 三种底色）
   updateFrostedGlassRGB(theme);
   try { localStorage.setItem("theme", theme); } catch {}
 }
 
 function updateFrostedGlassRGB(theme) {
-  const dark = theme !== "light";
-  document.documentElement.style.setProperty("--main-bg-rgb", dark ? "27, 34, 39" : "240, 242, 245");
+  if (theme === "light") document.documentElement.style.setProperty("--main-bg-rgb", "240, 242, 245");
+  else if (theme === "newyear") document.documentElement.style.setProperty("--main-bg-rgb", "42, 18, 20"); // v3.56.0 新年红：深枣红底
+  else document.documentElement.style.setProperty("--main-bg-rgb", "27, 34, 39");
 }
 
-document.querySelector("#theme-dark")?.addEventListener("click", async () => {
-  applyTheme("dark");
-  try { await window.agentChatPro.saveSettings({ ...(await window.agentChatPro.loadSettings()), theme: "dark" }); } catch {}
-});
-document.querySelector("#theme-light")?.addEventListener("click", async () => {
-  applyTheme("light");
-  try { await window.agentChatPro.saveSettings({ ...(await window.agentChatPro.loadSettings()), theme: "light" }); } catch {}
+// v3.56.0（新功能③）：主题按钮统一绑定（data-theme-value 遍历，旧版 dark/light 两行合并）
+document.querySelectorAll("#appearance-dialog [data-theme-value]").forEach((button) => {
+  button.addEventListener("click", async () => {
+    const theme = button.dataset.themeValue || "dark";
+    applyTheme(theme);
+    try { await window.agentChatPro.saveSettings({ ...(await window.agentChatPro.loadSettings()), theme }); } catch {}
+  });
 });
 
 // 初始化主题（优先使用主进程推送，回退到设置和 localStorage）
@@ -7918,6 +8136,7 @@ function showMessageContextMenu(event, item, kind) {
       if (!elements.messages.querySelector(".message")) {
         elements.empty.hidden = false;
       }
+      updateEmptyLanding(); // v3.56.0：删空对话回到居中形态
       // 按落库消息重算累计 token（删除的消息不再计入；v3.21.3 修复①：云端消息优先真实账目）
       conversationTokens = 0;
       try {
@@ -8022,10 +8241,11 @@ async function openAppearanceDialog() {
   document.querySelector("#frosted-opacity-range").value = appearanceSettings.frostedOpacity;
   document.querySelector("#opacity-value-label").textContent = appearanceSettings.frostedOpacity + "%";
 
-  // 主题按钮状态
+  // 主题按钮状态（v3.56.0：三态遍历）
   const currentTheme = document.documentElement.getAttribute("data-theme") || "dark";
-  document.querySelector("#theme-dark").classList.toggle("active", currentTheme === "dark");
-  document.querySelector("#theme-light").classList.toggle("active", currentTheme === "light");
+  document.querySelectorAll("#appearance-dialog [data-theme-value]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.themeValue === currentTheme);
+  });
 
   // 背景图片
   updateBackgroundPreview();
@@ -8717,7 +8937,7 @@ async function openGroupSetup() {
         poolFetchResult.textContent = `⚠️ 拉取失败：${error?.message || error}`;
       } finally {
         poolFetchButton.disabled = false;
-        poolFetchButton.textContent = "🔄 拉取";
+        setButtonIconLabel(poolFetchButton, "refresh", "拉取", 13); // v3.56.0（UI②）
       }
     });
     // 三个添加块

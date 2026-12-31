@@ -266,7 +266,7 @@ async function runStaticTests() {
   });
   await test("5.12 输入栏「听说」语音转文字（v3.36.0 用户令：点按钮开始麦克风语音输入，说完文字进输入框）", async () => {
     // 静态：全链在册
-    assert.ok(indexHtmlSrc.includes('id="voice"') && indexHtmlSrc.includes("🎤 听说"), "输入栏「听说」按钮在册（attach 前一格）");
+    assert.ok(indexHtmlSrc.includes('id="voice"') && indexHtmlSrc.includes("</svg> 听说</button>"), "输入栏「听说」按钮在册（v3.56.0 UI②：SVG 线性话筒图标+听说）");
     assert.ok(rendererSrc.includes('id="voice"') || indexHtmlSrc.includes('class="voice-button"'), "按钮类名与主逻辑配套");
     assert.ok(rendererSrc.includes("async function startVoiceInput") && rendererSrc.includes("async function stopVoiceInput"), "录音启/停主逻辑在册");
     assert.ok(rendererSrc.includes("getUserMedia") && rendererSrc.includes("createScriptProcessor"), "渲染层 WebAudio 采声在册（Electron 内置 SpeechRecognition 不可用，electron#46143 实锤）");

@@ -117,7 +117,7 @@ function check(name, condition) {
   const css = read("src/renderer/styles.css");
   check("onContextEvent 注册并分派三类", /onContextEvent\?\.\(\(event\) => \{/.test(renderer) && /type === "model"/.test(renderer) && /type === "usage"/.test(renderer) && /type === "compact"/.test(renderer));
   check("handleCompactEvent 处理 started/boundary/finished", /phase === "started"/.test(renderer) && /phase === "boundary"/.test(renderer) && /phase === "finished"/.test(renderer));
-  check("压缩按钮点击调 compactContext", /window\.agentChatPro\.compactContext\(\{ sessionId, conversationId, instruction: "" \}\)/.test(renderer));
+  check("压缩按钮点击调 compactContext（v3.56.0 bug⑤：云端放行 sessionId 空、SSH/本机=会话 id）", /window\.agentChatPro\.compactContext\(\{ sessionId: cloudMode \? "" : sessionId, conversationId, instruction: "" \}\)/.test(renderer));
   check("切换对话重置进度条（resetContextBar）", /resetContextBar\(\); \/\/ 切换对话时重置上下文进度条/.test(renderer));
   check("颜色分级 70/90（warn/danger）", /percent >= 70 && percent < 90/.test(renderer) && /percent >= 90/.test(renderer));
   check("index.html 进度条结构", /context-bar-row/.test(html) && /context-bar-fill/.test(html) && /context-compact/.test(html) && /token-counter-row/.test(html));
