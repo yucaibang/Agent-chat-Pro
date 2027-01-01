@@ -5116,6 +5116,165 @@ document.querySelector("#proxy-test")?.addEventListener("click", async () => {
   }
 });
 
+// ── v3.61.0 MCP 服务管理（设置中心「MCP 服务」段——生态入场券；列表/表单/测试/保存四链） ──
+async function refreshMcpList() {
+  const root = document.querySelector("#mcp-list");
+  if (!root) return;
+  let items = [];
+  try { items = await window.agentChatPro.mcpList() || []; } catch { return; }
+  root.textContent = "";
+  root.hidden = !items.length;
+  if (!items.length) return;
+  for (const item of items) {
+    const row = document.createElement("div");
+    row.className = "mcp-row";
+    const title = document.createElement("div");
+    title.className = "mcp-row-title";
+    title.textContent = `${item.displayName || item.name}（${item.transport === "http" ? "http" : "stdio"}）`;
+    const status = document.createElement("span");
+    status.className = `mcp-row-status ${item.status === "connected" ? "ok" : item.status === "error" ? "fail" : ""}`;
+    status.textContent = item.status === "connected"
+      ? `已连接 · ${item.toolCount} 件工具`
+      : item.status === "error" ? `连接失败：${String(item.error || "").slice(0, 80)}` : item.status === "disabled" ? "已停用" : "未连接";
+    title.appendChild(status);
+    row.appendChild(title);
+    if (item.status === "error" && item.error) {
+      const errLine = document.createElement("p");
+      errLine.className = "mcp-row-error";
+      errLine.textContent = String(item.error).slice(0, 220);
+      row.appendChild(errLine);
+    }
+    const actions = document.createElement("div");
+    actions.className = "mcp-row-actions";
+    const confirmLabel = document.createElement("label");
+    confirmLabel.className = "checkbox";
+    const confirmCheck = document.createElement("input");
+    confirmCheck.type = "checkbox";
+    confirmCheck.checked = item.confirm !== false;
+    confirmCheck.addEventListener("change", async () => {
+      await window.agentChatPro.mcpSave({ id: item.id, confirm: confirmCheck.checked });
+      refreshMcpList();
+    });
+    const confirmText = document.createElement("span");
+    confirmText.textContent = "调用前确认";
+    confirmLabel.appendChild(confirmCheck);
+    confirmLabel.appendChild(confirmText);
+    actions.appendChild(confirmLabel);
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "secondary";
+    toggle.textContent = item.enabled ? "停用" : "启用";
+    toggle.addEventListener("click", async () => {
+      await window.agentChatPro.mcpSetEnabled({ id: item.id, enabled: !item.enabled });
+      refreshMcpList();
+    });
+    actions.appendChild(toggle);
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "secondary mcp-row-del";
+    del.textContent = "删除";
+    del.addEventListener("click", async () => {
+      await window.agentChatPro.mcpDelete({ id: item.id });
+      refreshMcpList();
+    });
+    actions.appendChild(del);
+    row.appendChild(actions);
+    root.appendChild(row);
+  }
+}
+
+function mcpReadForm() {
+  const transport = document.querySelector("#mcp-transport")?.value === "http" ? "http" : "stdio";
+  const parsePairs = (text, separator) => String(text || "").split(/\r?\n/)
+    .map((line) => line.trim()).filter(Boolean)
+    .map((line) => {
+      const cut = line.indexOf(separator);
+      return cut > 0 ? [line.slice(0, cut).trim(), line.slice(cut + separator.length).trim()] : null;
+    }).filter(Boolean);
+  const toMap = (pairs) => { const map = {}; for (const [key, value] of pairs) { if (key) map[key] = value; } return map; };
+  const base = {
+    name: document.querySelector("#mcp-name")?.value.trim() || "",
+    transport,
+    confirm: Boolean(document.querySelector("#mcp-confirm")?.checked)
+  };
+  if (transport === "stdio") {
+    base.command = document.querySelector("#mcp-command")?.value.trim() || "";
+    base.args = String(document.querySelector("#mcp-args")?.value || "").split(/\r?\n/).map((piece) => piece.trim()).filter(Boolean);
+    base.env = toMap(parsePairs(document.querySelector("#mcp-env")?.value, "="));
+  } else {
+    base.url = document.querySelector("#mcp-url")?.value.trim() || "";
+    base.headers = toMap(parsePairs(document.querySelector("#mcp-headers")?.value, ":"));
+  }
+  return base;
+}
+
+const MCP_RESULT = () => document.querySelector("#mcp-test-result");
+
+document.querySelector("#mcp-transport")?.addEventListener("change", () => {
+  const isHttp = document.querySelector("#mcp-transport")?.value === "http";
+  const stdioFields = document.querySelector("#mcp-stdio-fields");
+  const httpFields = document.querySelector("#mcp-http-fields");
+  if (stdioFields) stdioFields.hidden = isHttp;
+  if (httpFields) httpFields.hidden = !isHttp;
+});
+
+document.querySelector("#mcp-test")?.addEventListener("click", async () => {
+  const button = document.querySelector("#mcp-test");
+  const result = MCP_RESULT();
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  button.textContent = "测试中…";
+  if (result) result.textContent = "正在连接并拉取工具清单…";
+  try {
+    const outcome = await window.agentChatPro.mcpTest(mcpReadForm());
+    if (outcome?.ok) {
+      const names = (outcome.tools || []).map((tool) => tool.label).join("、");
+      const toolText = names ? `：${names}` : "（该服务未声明任何工具）";
+      if (result) result.textContent = `✅ 连接成功（协议 ${outcome.protocolVersion}，发现 ${outcome.toolCount} 件工具）${toolText}`;
+    } else if (result) {
+      result.textContent = `❌ 连接失败：${outcome?.error || "未知错误"}`;
+    }
+  } catch (error) {
+    if (result) result.textContent = `❌ 测试失败：${error?.message || error}`;
+  } finally {
+    button.disabled = false;
+    button.textContent = "连接测试";
+  }
+});
+
+document.querySelector("#mcp-save")?.addEventListener("click", async () => {
+  const button = document.querySelector("#mcp-save");
+  const result = MCP_RESULT();
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  if (result) result.textContent = "正在保存并接入…";
+  try {
+    const outcome = await window.agentChatPro.mcpSave(mcpReadForm());
+    if (outcome?.ok) {
+      if (result) result.textContent = outcome.status === "connected"
+        ? `✅ 已接入并连接（${outcome.toolCount} 件工具进入云端 AI 工具清单）`
+        : "✅ 已保存（服务当前停用，启用后生效）";
+      document.querySelector("#mcp-name").value = "";
+      document.querySelector("#mcp-command").value = "";
+      document.querySelector("#mcp-args").value = "";
+      document.querySelector("#mcp-env").value = "";
+      document.querySelector("#mcp-url").value = "";
+      document.querySelector("#mcp-headers").value = "";
+      refreshMcpList();
+    } else if (result) {
+      result.textContent = `⚠️ 已保存但连接失败：${outcome?.error || "未知错误"}（工具未进入清单，修复后点列表启用或重试）`;
+    }
+  } catch (error) {
+    if (result) result.textContent = `❌ 保存失败：${error?.message || error}`;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.querySelector("#mcp-settings")?.addEventListener("toggle", () => {
+  if (document.querySelector("#mcp-settings")?.open) refreshMcpList();
+});
+
 // ── 云办公二期 v3.22.0：沙箱状态检测 + 临时联网切换（立即生效，非表单保存） ──
 document.querySelector("#cloud-sandbox-network-enabled")?.addEventListener("change", async () => {
   const toggle = document.querySelector("#cloud-sandbox-network-enabled");
@@ -9302,6 +9461,33 @@ const GROUP_PROVIDERS = [
   ["openai", "OpenAI"], ["anthropic", "Anthropic"], ["gemini", "Gemini"], ["xai", "Grok"],
   ["siliconflow", "硅基流动"], ["custom", "custom"]
 ];
+
+// v3.61.0 硬壁垒包装：云端节点示例模板（点击预填名称/服务商/模型——Key 永远留空自填，不复用主设置）
+const POOL_CLOUD_TEMPLATES = {
+  "deepseek": { name: "DeepSeek 节点", provider: "deepseek", model: "deepseek-chat", baseURL: "" },
+  "zhipu": { name: "智谱 GLM 节点", provider: "zhipu", model: "glm-4-flash", baseURL: "" },
+  "openai-compatible": { name: "OpenAI 兼容节点", provider: "custom", model: "", baseURL: "https://api.example.com/v1（示例占位，替换为你的服务商地址）" }
+};
+document.querySelectorAll(".pool-template").forEach((button) => {
+  button.addEventListener("click", () => {
+    const template = POOL_CLOUD_TEMPLATES[button.dataset.tpl];
+    if (!template) return;
+    const nameInput = document.querySelector("#pool-cloud-name");
+    const providerSelect = document.querySelector("#pool-cloud-provider");
+    const baseURLInput = document.querySelector("#pool-cloud-baseurl");
+    const modelInput = document.querySelector("#pool-cloud-model");
+    const keyInput = document.querySelector("#pool-cloud-key");
+    if (!nameInput || !providerSelect) return;
+    nameInput.value = template.name;
+    providerSelect.value = template.provider;
+    if (baseURLInput) baseURLInput.value = template.baseURL || "";
+    if (modelInput) {
+      modelInput.value = template.model || "";
+      modelInput.placeholder = template.model ? modelInput.placeholder : "手填该服务商可用模型名，或填好 Key 后点「拉取」直接点选";
+    }
+    if (keyInput && !keyInput.value) keyInput.placeholder = "API Key（必填你自己的，独立计费不复用主设置）";
+  });
+});
 
 /** team 工作区空态入口按钮（规格 UI 重构需求：默认首页给建群入口） */
 async function ensureEmptyStateGroupEntry() {

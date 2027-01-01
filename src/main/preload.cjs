@@ -130,6 +130,12 @@ contextBridge.exposeInMainWorld("agentChatPro", {
   taskTreeAccept: (payload) => ipcRenderer.invoke("task-tree:accept", payload),
   taskTreeReject: (payload) => ipcRenderer.invoke("task-tree:reject", payload),
   taskTreeToggle: (payload) => ipcRenderer.invoke("task-tree:toggle", payload),
+  // v3.61.0 MCP 服务管理（设置中心「MCP 服务」段——五 invoke）
+  mcpList: () => ipcRenderer.invoke("mcp:list"),
+  mcpSave: (input) => ipcRenderer.invoke("mcp:save", input),
+  mcpDelete: (payload) => ipcRenderer.invoke("mcp:delete", payload),
+  mcpSetEnabled: (payload) => ipcRenderer.invoke("mcp:set-enabled", payload),
+  mcpTest: (input) => ipcRenderer.invoke("mcp:test", input),
   sendMessage: (input) => {
     auditSignal({
       requestId: input?.id,

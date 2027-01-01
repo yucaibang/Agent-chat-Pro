@@ -969,6 +969,17 @@ textarea { resize: vertical; min-height: 60px; }
 .proxy-test-result { font-size: 12px; color: var(--text-muted); word-break: break-all; }
 .proxy-test-result.ok { color: var(--success); }
 .proxy-test-result.fail { color: var(--error); }
+/* v3.61.0 MCP 服务列表（设置中心「MCP 服务」段） */
+.mcp-row { border-left: 3px solid var(--accent, #5472d3); border-radius: 6px; background: var(--bg-hover); padding: 6px 10px; margin: 6px 0; font-size: 13px; }
+.mcp-row-title { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.mcp-row-status { font-size: 12px; font-weight: 400; color: var(--text-muted); }
+.mcp-row-status.ok { color: var(--success); }
+.mcp-row-status.fail { color: var(--error); }
+.mcp-row-error { font-size: 12px; color: var(--text-muted); margin: 4px 0 0; word-break: break-all; }
+.mcp-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 6px; }
+/* v3.61.0 硬壁垒包装：池示例模板按钮行 */
+.pool-templates { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pool-template { border: 1px dashed var(--border-button); border-radius: 6px; padding: 3px 10px; font-size: 12px; }
 
 /* ── 亮色主题：上下文进度条 + 缓存清理（v3.10.0）── */
 [data-theme="light"] #context-percent.warn { color: #b45309; }

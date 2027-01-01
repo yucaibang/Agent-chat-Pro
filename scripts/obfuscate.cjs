@@ -104,6 +104,7 @@ const OBFUSCATE_FILES = {
     "main/knowledge-base.cjs",  // 内置知识库：knowledge_search 检索后端（v3.53.0 知识库）——新主进程模块必登记
     "main/desktop-agent.cjs",   // 桌面操作执行器：desktop_control 主进程侧（v3.53.0 工具三期）——新主进程模块必登记
     "main/task-tree.cjs",       // 任务树 Harness 化：六态状态机+重试预算+审批/验收悬等（v3.60.0，纯逻辑零 electron 依赖）——新主进程模块必登记
+    "main/mcp.cjs",             // MCP 客户端管理器：stdio/http 双传输+工具面外挂（v3.61.0 生态入场券；惰性 require electron）——新主进程模块必登记
     "main/tool-approval.cjs",   // 工具审批执行层：危险分类/记忆名单/决策矩阵（v3.54.0）——新主进程模块必登记
     "main/skills-library.cjs",  // 技能库：技能自生长三层落库+system prompt 注入（v3.50.0）
     "main/agent-pool.cjs",      // 多 AI 对话（工作）：Agent 池与工作组建档（v3.35.6 模块一）

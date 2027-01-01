@@ -427,6 +427,37 @@
             <label>搜索 API Key<input id="cloud-search-key" type="password" placeholder="选了博查/Serper 后填对应 Key（不填=纯免费链）" /></label>
             <p class="field-hint">key 型源填了才启用：博查注册送试用额度、Serper 注册送 2500 次。Key 明文存本机设置文件（与代理密码同惯例，不出本机）。</p>
           </details>
+          <!-- v3.61.0 MCP 服务（生态入场券——竞品对标第一优先级①）：外部 MCP server 工具接入 -->
+          <details id="mcp-settings" class="proxy-settings">
+            <summary><svg class="lini" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12.5v-4l5-4 5 4v4"/><path d="M6.6 12.5v-3h2.8v3"/><circle cx="8" cy="2.6" r="1.1"/></svg> MCP 服务接入（外部工具生态，stdio / http）</summary>
+            <p class="field-hint">接入后的 MCP 工具会以 mcp__ 开头出现在云端 AI 的工具清单里（描述带 [MCP·服务名] 归属标注）。默认每次调用前弹确认卡（安全默认），可在下方列表按服务关闭确认；单个服务连不上不影响其他工具。</p>
+            <div id="mcp-list"></div>
+            <label>服务名称<input id="mcp-name" placeholder="例如 file-browser（自动转小写英文/数字/短横线）" /></label>
+            <div class="two-columns">
+              <label>传输类型
+                <select id="mcp-transport">
+                  <option value="stdio">stdio（本地命令，如 npx 启动）</option>
+                  <option value="http">http（远程 URL）</option>
+                </select>
+              </label>
+              <label class="checkbox" style="align-self:end"><input id="mcp-confirm" type="checkbox" checked /><span>调用前需要确认（默认开；只对可信服务关闭）</span></label>
+            </div>
+            <div id="mcp-stdio-fields">
+              <label>启动命令<input id="mcp-command" placeholder="例如 npx（只填命令本体）" /></label>
+              <label>参数（每行一段，按顺序传）<textarea id="mcp-args" rows="3" placeholder="例如：&#10;-y&#10;@modelcontextprotocol/server-filesystem&#10;C:\some\dir"></textarea></label>
+              <label>环境变量（每行 KEY=值，可选）<textarea id="mcp-env" rows="2" placeholder="例如：&#10;API_TOKEN=xxxx"></textarea></label>
+              <p class="field-hint">环境变量与请求头加密落盘，不在设置文件留明文。本地 MCP 服务进程由本软件管理（退出时自动结束）。</p>
+            </div>
+            <div id="mcp-http-fields" hidden>
+              <label>URL<input id="mcp-url" placeholder="例如 http://127.0.0.1:3000/mcp" /></label>
+              <label>请求头（每行 Header: 值，可选）<textarea id="mcp-headers" rows="2" placeholder="例如：&#10;Authorization: Bearer xxxxx"></textarea></label>
+            </div>
+            <div class="proxy-test-row">
+              <button type="button" id="mcp-test" class="proxy-test-btn">连接测试</button>
+              <button type="button" id="mcp-save">保存并接入</button>
+            </div>
+            <p class="field-hint" id="mcp-test-result"></p>
+          </details>
           <details id="proxy-settings" class="proxy-settings">
             <summary><svg class="lini" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v1.8M8 12.7v1.8M1.5 8h1.8M12.7 8h1.8M3.6 3.6l1.3 1.3M11.1 11.1l1.3 1.3M12.4 3.6l-1.3 1.3M4.9 11.1l-1.3 1.3"/></svg> 代理设置（可选）</summary>
             <label class="checkbox"><input id="proxy-enabled" type="checkbox" /><span>启用代理</span></label>
@@ -1193,7 +1224,7 @@
           <button type="button" data-group-tab="workgroups" class="group-tab-btn">工作组</button>
         </div>
         <section id="group-tab-pool" class="group-tab-pane">
-          <p class="group-hint">云端节点=独立 Key/模型/思考挡位；SSH/本机实例可对同一 NAS 连接多次注册（如 @NAS-Dev / @NAS-Test），群内互独立会话。</p>
+          <p class="group-hint">云端节点=独立 Key/模型/思考挡位；SSH/本机实例可对同一 NAS 连接多次注册（如 @NAS-Dev / @NAS-Test），群内互独立会话。同一个工作组可以混装云端节点+SSH 实例+本机实例——云 API 的推理 + 本机 Agent 的探测 + SSH 远端 CLI 的远程操作同组协作（这是别的 AI 办公软件普遍做不到的组合，放心用）。</p>
           <div id="group-pool-list" class="group-pool-list"></div>
           <details id="group-add-cloud" class="group-add-block">
             <summary>+ 添加云端节点</summary>
@@ -1213,6 +1244,14 @@
               <button type="button" id="pool-cloud-fetch-models" class="plain-button" title="从该服务商官方接口拉取当前 Key 可用的全部模型"><svg class="lini" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.2 8a5.2 5.2 0 1 1-1.6-3.75"/><path d="M13.4 1.8v3h-3"/></svg> 拉取</button>
               <input type="text" id="pool-cloud-baseurl" placeholder="自定义 baseURL（选填，走服务商默认）">
               <div id="pool-cloud-fetch-result" class="pool-fetch-result" hidden></div>
+              <!-- v3.61.0 硬壁垒包装：示例模板（点选预填，Key 留空自填）+排错三条 -->
+              <div class="pool-templates">
+                <span class="field-hint">示例模板（点击预填名称/服务商/模型，Key 必填你自己的）：&#160;</span>
+                <button type="button" class="plain-button pool-template" data-tpl="deepseek">DeepSeek</button>
+                <button type="button" class="plain-button pool-template" data-tpl="zhipu">智谱 GLM</button>
+                <button type="button" class="plain-button pool-template" data-tpl="openai-compatible">通用 OpenAI 兼容</button>
+              </div>
+              <span class="field-hint">节点连不上自查三步：①Key 是否完整复制（含开头前缀，无多余空格）②选 custom 时 baseURL 是否带对路径段（如 /v1/、/v4/）③模型名是否可用——填好 Key 点「拉取」即可验证与选择。</span>
               <button type="button" id="pool-cloud-save" class="primary">保存节点</button>
             </div>
           </details>

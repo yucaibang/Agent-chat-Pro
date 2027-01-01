@@ -294,6 +294,33 @@ function knowledgeToolRun(toolArgs) {
   return getKnowledgeBase().searchAndFormat(toolArgs);
 }
 
+// v3.61.0：MCP 工具引导（mcp__ 前缀=外部服务工具；描述自带 [MCP·服务] 归属——克制一段不占篇幅）
+const MCP_TOOLS_HINT = "\n\n【MCP 工具的约定】工具清单里 mcp__ 开头的工具是用户在设置中心接入的外部 MCP 服务工具（描述前缀 [MCP·服务名] 标明归属），按各自描述正常调用即可；调用前用户可能需要在确认卡里批准，若返回「未获得执行权限」或「MCP 工具不可用」说明用户未批准、确认超时或服务断线，不要反复重试同一个 MCP 工具，改用基础工具完成工作或向用户说明。";
+
+// ── v3.61.0 MCP 客户端管理器（生态入场券——竞品对标第一优先级①；方案 A 拍板）：
+// 外部 MCP server（stdio/http）工具以 mcp__<服务>__<工具> 合入工具面（基础 17 件之外外挂，
+// 失败隔离单个服务炸不进主链）；配置落 mcp-servers.json（dataDirectory 同位，env/headers 加密）──
+const mcpModule = require("./mcp.cjs");
+const createMcpManager = mcpModule.createMcpManager;
+const mcpToolLabel = mcpModule.toolLabel;
+let mcpManager = null;
+function getMcpManager() {
+  if (!mcpManager) {
+    mcpManager = createMcpManager({ dataDir: schedulerSkillsDataDir() });
+  }
+  return mcpManager;
+}
+
+/** 工具面外挂段（失败隔离：MCP 配置/连接任何异常都只丢 MCP 段，不炸基础 17 件与主链） */
+function safeMcpToolDefs() {
+  try {
+    return getMcpManager().toolDefinitions();
+  } catch (error) {
+    try { writeLog("cloud_mcp_defs_failed", { error: String(error?.message || error) }); } catch {}
+    return [];
+  }
+}
+
 // ── v3.53.0 桌面控制执行器（desktop_control；app ready 时创建，robotjs 惰性加载首动作才触发）──
 let desktopAgent = null;
 
@@ -1667,7 +1694,7 @@ app.whenReady().then(async () => {
       // v3.50.0：再拼 save_skill 技能沉淀约定 + 技能库注入段（判断词汇全文+技能索引；口令不进 prompt）
       // v3.50.2 修复（Bug A）：技能库目录改 schedulerSkillsDataDir()——旧版 getSkillsDataDir 全仓无定义，
       // 云端单聊每轮构建 systemPrompt 必炸 ReferenceError（TDZ 扫描器只查声明前使用，查不出未定义标识符）
-      const systemPrompt = appendPlanConvention(modeConfig?.systemPrompt || "") + ASK_USER_HINT + SAVE_SKILL_HINT + VISUAL_HINT + TASK_TREE_HINT + skillsLibrary.buildSkillsPrompt(skillsLibrary.loadLibrary(schedulerSkillsDataDir()));
+      const systemPrompt = appendPlanConvention(modeConfig?.systemPrompt || "") + ASK_USER_HINT + SAVE_SKILL_HINT + VISUAL_HINT + TASK_TREE_HINT + MCP_TOOLS_HINT + skillsLibrary.buildSkillsPrompt(skillsLibrary.loadLibrary(schedulerSkillsDataDir()));
       // v3.35.6 修复：删去旧 push——buildMessages 已含刚落库的用户消息，旧版再 push 一次=每轮双发
       // （P12 初版遗留：请求消息序列 user×2，白耗 token 且易致 AI 回答偏题；工具轮 tool 回填不受影响）
       const cloudMessages = buildMessages(conversation, systemPrompt);
@@ -1691,7 +1718,10 @@ app.whenReady().then(async () => {
       if (toolsEnabled && !validatedLocalWorkdir(cloudConfig.workingDirectory) && !sandboxOn) {
         throw new Error("已开启工具执行，请先在设置中配置云端模式的工作目录。");
       }
-      const cloudTools = toolsEnabled ? toolDefinitions(allowCommand, cloudConfig.desktopControlEnabled === true) : undefined;
+      const baseToolDefs = toolsEnabled ? toolDefinitions(allowCommand, cloudConfig.desktopControlEnabled === true) : undefined;
+      // v3.61.0：MCP 外挂工具面（enabled+已连接服务；anthropic 通道由 cloud-chat 内部统一转换）
+      const mcpToolDefs = toolsEnabled ? safeMcpToolDefs() : [];
+      const cloudTools = toolsEnabled ? baseToolDefs.concat(mcpToolDefs) : undefined;
       let isAnthropicProvider = sendCloudConfig.provider === "anthropic";
       const collectedTools = [];
 
@@ -2066,6 +2096,53 @@ app.whenReady().then(async () => {
               } else {
                 output = `task_node_status phase 无效：${phase}（可用 start/verify-request/verify-pass/verify-fail/retry）。`;
                 card.status = "completed"; card.result = "phase 无效";
+              }
+            } else if (call.name.startsWith("mcp__")) {
+              // ── v3.61.0 MCP 工具（生态入场券——竞品对标第一优先级①）：
+              // 执行全量转发 mcpManager.callTool（tools/call→content 文本化）；
+              // 服务 confirm=true（默认）走 ask 确认卡=默认安全设计；拒绝/超时不执行不断链 ──
+              try {
+                let resolved = getMcpManager().resolveTool(call.name);
+                const mLabel = mcpToolLabel(call.name);
+                if (!resolved) {
+                  // 断线自愈：缓存未命中（会话死）先重连一次再查——复活成功照常执行，别逼用户手动重连
+                  resolved = await getMcpManager().resolveAfterReconnect(call.name);
+                }
+                if (!resolved) {
+                  output = `MCP 工具不可用：${mLabel}（服务未连接或该工具未注册——请到设置中心「MCP 服务」重连后再试；也可先改用其他方式完成工作。）`;
+                  card.status = "failed"; card.result = "MCP 工具不可用";
+                  writeLog("cloud_mcp_tool_miss", { requestId: id, tool: call.name });
+                } else if (resolved.server.confirm === true) {
+                  const mQuestion = `AI 请求调用 MCP 服务「${resolved.server.displayName || resolved.server.name}」的工具「${resolved.tool.displayName || resolved.tool.name}」，是否允许执行？`;
+                  sendWorkStatusSignal(event.sender, "chat:event", { id, type: "ask-user", callId: call.id, question: mQuestion, options: ["允许执行", "拒绝本次调用"] });
+                  const mAnswer = await askUserRegistry.wait(id, call.id, mQuestion, ["允许执行", "拒绝本次调用"]);
+                  if (mAnswer === ASK_USER_STOPPED) {
+                    card.status = "completed"; card.result = "用户已停止"; emitToolCard(card);
+                    throw new Error("用户已停止当前任务");
+                  }
+                  if (mAnswer !== "允许执行") {
+                    output = `未获得执行权限：用户${mAnswer === ASK_USER_TIMEOUT ? "长时间未确认（超时）" : "在确认卡中拒绝了本次调用"}，MCP 工具 ${mLabel} 未执行。请改用其他方式完成工作，或向用户说明。`;
+                    card.status = "completed"; card.result = "用户未允许";
+                    writeLog("cloud_mcp_tool_denied", { requestId: id, tool: call.name, answer: mAnswer === ASK_USER_TIMEOUT ? "timeout" : "rejected" });
+                  } else {
+                    const mStart = Date.now();
+                    const mResult = await getMcpManager().callTool(call.name, card.input, {});
+                    output = mResult;
+                    card.status = "completed"; card.result = String(mResult).slice(0, 200);
+                    writeLog("cloud_mcp_tool", { requestId: id, tool: call.name, ms: Date.now() - mStart, outputLength: String(mResult).length });
+                  }
+                } else {
+                  const mStart = Date.now();
+                  const mResult = await getMcpManager().callTool(call.name, card.input, {});
+                  output = mResult;
+                  card.status = "completed"; card.result = String(mResult).slice(0, 200);
+                  writeLog("cloud_mcp_tool", { requestId: id, tool: call.name, ms: Date.now() - mStart, outputLength: String(mResult).length });
+                }
+              } catch (mError) {
+                if (String(mError?.message || "") === "用户已停止当前任务") throw mError;
+                output = `MCP 工具执行失败：${String(mError?.message || mError).slice(0, 400)}`;
+                card.status = "failed"; card.result = String(output).slice(0, 200);
+                writeLog("cloud_mcp_tool_failed", { requestId: id, tool: call.name, error: String(mError?.message || mError) });
               }
             } else {
             try {
@@ -2659,6 +2736,13 @@ app.whenReady().then(async () => {
   const cloudSandboxEnvironmentNote = () => {
     return `【你的工具执行环境（真实参数，直接可用）】你的文件与命令类工具（读文件/写文件/列目录${getCloudAiConfig().runCommandEnabled ? "/执行命令" : ""}）经安全沙箱在远程主机的 Docker 容器内执行，容器内是 Linux（架构 ${process.arch}）系统；你的工作目录是容器内的 /workspace（读写文件、列目录、执行命令都以此为工作区）。容器默认断网隔离，网页抓取类需求交给「网络抓取」工具即可（由本机代跑）。规则：能动手就动手，不要再说「不知道你电脑是什么系统」——以上就是真实环境参数。`;
   };
+  // ── v3.61.0 MCP 服务管理（设置中心「MCP 服务」段——生态入场券；五 IPC 对齐 agent-pool 形态）──
+  ipcMain.handle("mcp:list", () => getMcpManager().list());
+  ipcMain.handle("mcp:save", (_event, input) => getMcpManager().save(input || {}));
+  ipcMain.handle("mcp:delete", (_event, payload) => getMcpManager().remove(String(payload?.id || "")));
+  ipcMain.handle("mcp:set-enabled", (_event, payload) => getMcpManager().setEnabled(String(payload?.id || ""), Boolean(payload?.enabled)));
+  ipcMain.handle("mcp:test", (_event, input) => getMcpManager().testServer(input || {}));
+
   // ── v3.35.6 多 AI 对话（工作）：Agent 池与工作组建档（模块一）──
   ipcMain.handle("agent-pool:list", () => poolModule.listPool());
   ipcMain.handle("agent-pool:add-cloud", (_event, input) => poolModule.addCloudNode(input || {}));
@@ -3078,6 +3162,8 @@ app.whenReady().then(async () => {
   app.on("before-quit", () => {
     persistNetworkState();
     brandManager.stopPeriodicCheck();
+    // v3.61.0：MCP stdio 子进程收口（quit 时逐服务 kill，防孤儿进程残留）
+    try { mcpManager?.closeAll(); } catch {}
     // v3.52.0：销毁浏览器操作隐藏窗（登录态留分区，下次启动复用）
     try { browserAgent?.close(); } catch {}
     // v3.47.0 Bug③：退出兜底——异步落盘循环可能还没轮到本轮改动，退出前同步补写一次
