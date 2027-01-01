@@ -1688,7 +1688,19 @@ app.whenReady().then(async () => {
           sendWorkStatusSignal(event.sender, "chat:event", { id, type: "thinking", text: String(text || "") });
         },
         onStatus: (status) => sendWorkStatusSignal(event.sender, "chat:event", { id, type: "connection", status }),
-        onUsage: (usage) => sendWorkStatusSignal(event.sender, "chat:event", { id, type: "usage", usage }),
+        onUsage: (usage) => {
+          sendWorkStatusSignal(event.sender, "chat:event", { id, type: "usage", usage });
+          // v3.56.1 修复（装机前自查 Bug#2）：云端路喂入自动压缩数据。旧版 onUsage 只透传 usage
+          // 事件，lastKnownContext 从未写入 → maybeAutoCompact 云端分支读 get(conversationId).tokens
+          // 恒 undefined → 150k 绝对阈值自动压缩死分支（云端超长对话永不触发）。沿 SSH 路同函数
+          // onUsage 先例：contextTokensFromUsage(usage)（input+cache tokens）喂入 lastKnownContext。
+          // 渲染层云端上下文条仍走上方 chat:event usage 独立口径，不受此喂入影响。
+          const contextTokens = contextTokensFromUsage(usage);
+          if (contextTokens) {
+            const state = lastKnownContext.get(input.conversationId) || { tokens: 0, limit: 0 };
+            lastKnownContext.set(input.conversationId, { ...state, tokens: contextTokens });
+          }
+        },
         onToolEvent: emitToolCard,
         onLog: writeLog
       };

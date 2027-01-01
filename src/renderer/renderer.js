@@ -3538,6 +3538,7 @@ async function sendMessage(composerText = elements.prompt.value, opts = {}) {
       })
     ]).finally(() => clearTimeout(sendTimeoutTimer));
     if (result.cancelled) {
+      discardSingleDeltaResidue(activeId); // v3.56.1 Bug#3：先断合帧缓冲再覆写终稿（差量 token 在下方归账前已补）
       answer.classList.remove("generating", "error");
       answer.classList.add("interrupted");
       const partial = result.text || answer.querySelector(".message-content").textContent;
@@ -3555,6 +3556,12 @@ async function sendMessage(composerText = elements.prompt.value, opts = {}) {
     if (streamingConversationId === conversationId) sessionId = result.sessionId || sessionId;
     const content = answer.querySelector(".message-content");
     if (!content.textContent && result.text) content.textContent = result.text;
+    // v3.56.1 修复（装机前自查 Bug#3）：覆写终稿前先弃置合帧残余。竞态=flush 定时器恰落在
+    // 「renderAssistant 已覆写 innerHTML、generating 类未移除、messages 未 delete」窗口，
+    // 迟到 delta textContent += 把富渲染打回纯文本+尾部重复（对齐群聊 finalizeGroupTurn 先删
+    // map 条目的先例）。flush 内 answer 非 generating 即跳过的守卫只覆盖类已移除的后半段，
+    // renderAssistant 前段必须靠此处断缓冲拦截。
+    discardSingleDeltaResidue(activeId);
     await renderAssistant(answer, result.text || content.textContent);
     (result.tools || []).forEach((tool) => renderTool(answer, tool));
     finalizeToolList(answer, result.tools || []);
@@ -3594,6 +3601,7 @@ async function sendMessage(composerText = elements.prompt.value, opts = {}) {
     setConnection(`${streamingConnectionMode === "cloud" ? "云端 AI" : streamingConnectionMode === "local" ? `本机 ${localEngineLabel()}` : "NAS"}已完成本轮任务 · 连接正常`, "connected");
     refreshConversationList();
   } catch (error) {
+    discardSingleDeltaResidue(activeId); // v3.56.1 Bug#3：错误终稿覆写前断合帧缓冲（flush 的 generating 守卫兜底 DOM，此处补差量 token 归账时机）
     answer.classList.remove("generating");
     answer.classList.add("error");
     // v3.15.3：错误前缀按本轮连接模式动态显示（cloud→云端 AI / local→本机引擎 / ssh→NAS Agent），不再硬编码 Claude
@@ -6693,16 +6701,22 @@ elements.composer.addEventListener("drop", (event) => { event.preventDefault(); 
 // ── v3.56.0（新功能④）：Ctrl+C / Ctrl+V 粘贴上传——粘贴板里的文件/截图直接进附件列
 // （与拖拽同一条 addFiles 链：30MB 单件上限 / 10 件上限 / 附件 chips 渲染全复用）。
 // 只在剪贴板确有文件条目时 preventDefault——纯文本/富文本粘贴（贴字进输入框）行为完全不变。
+// v3.56.1 修复（装机前自查 Bug#6）：混合内容（同一剪贴板里「文本 + 图片」并存，如网页截图复制、
+// Word 局部复制）旧版只要有文件条目就 preventDefault 接管 → 文本条目被吞，用户贴的说明文字丢失。
+// 修=对齐规格「剪贴板仅有文件时接管」：items 同时含 kind==="string" 条目（哪怕富文本是空壳，
+// 编辑器都会为剪贴板补 text/plain 条目）→ 交还浏览器默认粘贴文本，文件条目放弃不注入。
 elements.prompt.addEventListener("paste", (event) => {
   const items = event.clipboardData?.items;
   if (!items) return;
+  let hasText = false;
   const pasted = [];
   for (const item of items) {
+    if (item.kind === "string") { hasText = true; continue; }
     if (item.kind !== "file") continue;
     const file = item.getAsFile();
     if (file) pasted.push(file);
   }
-  if (pasted.length) {
+  if (pasted.length && !hasText) {
     event.preventDefault();
     addFiles(pasted);
   }
@@ -6750,6 +6764,11 @@ function enqueueSingleDelta(id, text) {
       singleDeltaBuffer.delete(deltaId);
       const answer = messages.get(deltaId);
       if (!answer) continue;
+      // v3.56.1 修复（装机前自查 Bug#3）：跳过已落定气泡。合帧定时器可能恰落在「finalize 已
+      // renderAssistant 覆写 innerHTML（可能渲染 markdown 卡片）但 generating 类尚未移除、
+      // messages.delete 尚未执行」窗口——旧版此时 textContent += 会把覆写后的富内容打回纯文本
+      // 并把迟到 delta 追加出尾部重复。气泡已非 generating（=已 settle）即视为终稿，残余缓冲弃置。
+      if (!answer.classList.contains("generating")) continue;
       const content = answer.querySelector(".message-content");
       if (content) content.textContent += buf.text;
       if (buf.scroll) elements.messages.scrollTop = elements.messages.scrollHeight;
@@ -6760,6 +6779,14 @@ function enqueueSingleDelta(id, text) {
       }
     }
   }, 24);
+}
+// v3.56.1 修复（装机前自查 Bug#3）：单聊合帧残余丢弃 + 差量 token 补账。finalize（cancelled/
+// 正常/error）收口前调用：残余缓冲里的迟到 delta 一律弃置（主进程 result.text 为本轮全文，
+// ≥ 已发 delta 之和，零内容损失），差量 token 与 flush 定时器同口径补进 streamingTokens。
+function discardSingleDeltaResidue(id) {
+  const buf = singleDeltaBuffer.get(id);
+  if (buf?.text && streamingConversationId === conversationId) streamingTokens += estimateTokens(buf.text);
+  singleDeltaBuffer.delete(id);
 }
 window.agentChatPro.onDelta(({ id, text }) => {
   // v3.35.6：群轮走专用通道（chat:group-delta → onGroupDelta；单聊 delta 合帧缓冲）

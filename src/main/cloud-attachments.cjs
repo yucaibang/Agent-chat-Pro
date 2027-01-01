@@ -23,7 +23,14 @@ const TEXT_EXTENSIONS = new Set([
   "toml", "properties", "env", "vue", "svelte", "astro", "scss", "less", "tex", "rst", "toml"
 ]);
 
-const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp"]);
+// v3.56.1 修复（装机前自查 Bug#5 附带）：移除 "bmp"，mime 判定收窄到双通道支持集。
+// Anthropic 视觉通道仅支持 image/{jpeg,png,gif,webp}；OpenAI 兼容通道同样不支持 bmp/heic/svg
+// 直接读图。旧版 mime 分支 `mime.startsWith("image/")` 把 image/bmp、image/heic、image/tiff、
+// image/avif、image/svg+xml 一律当图片 base64 注入 → Anthropic 必 400。修后：
+// ① 扩展名白名单同步移除 bmp（bmp → image/bmp 不在白名单 → 落 binary 分支，如实引导改 SSH/本机）；
+// ② mime 判定改为支持集白名单（SUPPORTED_IMAGE_MIMES），其余 image/* 亦落 binary。
+const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp"]);
+const SUPPORTED_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp"]);
 
 const MAX_TEXT_CHARS = 200_000;     // 单文本附件注入上限（截断标注，不静默丢弃）
 const MAX_IMAGES = 4;               // 视觉消息图片数量上限（超限列 skip 提示）
@@ -53,7 +60,7 @@ function classifyAttachment(file) {
   const name = String(file?.name || "未命名附件");
   const ext = extOf(name);
   const mime = String(file?.mimeType || "").toLowerCase();
-  if (IMAGE_EXTENSIONS.has(ext) || mime.startsWith("image/")) return "image";
+  if (IMAGE_EXTENSIONS.has(ext) || SUPPORTED_IMAGE_MIMES.has(mime)) return "image";
   if (TEXT_EXTENSIONS.has(ext) || mime.startsWith("text/") || ext === "" || mime === "application/json") return "text";
   return "binary";
 }
@@ -89,7 +96,8 @@ function prepareCloudAttachments(attachments) {
         notes.push(`⚠ 图片「${name}」未注入（云端通道单轮最多 ${MAX_IMAGES} 张）。`);
         continue;
       }
-      const mime = String(file?.mimeType || "").toLowerCase() || `image/${extOf(name) || "png"}`;
+      // 兜底 mime 按 .jpg 扩展归一为正规 image/jpeg（Anthropic media_type 认 image/jpeg）
+      const mime = String(file?.mimeType || "").toLowerCase() || (extOf(name) === "jpg" ? "image/jpeg" : `image/${extOf(name) || "png"}`);
       images.push({ name, mimeType: mime, base64 });
       continue;
     }
@@ -142,7 +150,11 @@ function applyCloudAttachmentsToMessages(messages, payload, options = {}) {
     for (const image of payload.images || []) {
       blocks.push({ type: "image", source: { type: "base64", media_type: image.mimeType, data: image.base64 } });
     }
-    if (textSuffix) blocks.push({ type: "text", text: `${textBlocks[0] || ""}${textSuffix ? `\n\n${textSuffix}` : ""}` });
+    // v3.56.1 修复（装机前自查 Bug#4）：纯图片负载（无文本附件/notes → textSuffix 空）时旧版
+    // 不 push 任何 text 块 = 用户正文（textBlocks[0]）整体丢失，AI 只看到图不知道要干什么。
+    // 修：textSuffix 或 baseText 任一存在都保留 text 块（与 OpenAI 分支同口径——两分支行为对齐）。
+    const mergedText = `${textBlocks[0] || ""}${textSuffix ? `\n\n${textSuffix}` : ""}`;
+    if (mergedText) blocks.push({ type: "text", text: mergedText }); // mergedText 为空（无正文无尾注）不 push 空块——Anthropic 拒空 text 块
     lastUser.content = blocks;
     return list;
   }

@@ -41,10 +41,26 @@ function isAnthropicProvider(provider) {
 /** 将 OpenAI 格式消息转为 Anthropic Messages 格式 */
 function toAnthropicMessages(messages) {
   const result = [];
+  // v3.56.1 修复（装机前自查 Bug#1）：Anthropic Messages API 严格要求 user/assistant 交替，
+  // 连续同角色请求直接 400（「roles must alternate」）。实锤触发面有二：
+  // ① 云端上下文压缩请求（cloud-compact.buildCompactRequestMessages）：产出 system + 连续 user
+  //    （每条历史带【用户】/【AI】前缀都映射 user）→ Anthropic 通道压缩一次必炸；
+  // ② 压缩后正常聊天：落库首条为 summaryEntry(user)，keep[0] 也常为 user → 连续 user 400。
+  // 合并规则：相邻同 role 且双方 content 均为纯文本字符串 → 以 \n\n 连接并入前一条；
+  // raw 工具循环消息与数组 content（附件注入的视觉块）一律不合并（保形态安全——链路里数组
+  // 只出现在 lastUser，其前必为 assistant，不会产生连续同角色）。
+  let lastIsRaw = false;
   for (const msg of messages) {
     if (msg.role === "system") continue; // 系统提示单独传
-    if (msg.raw) { result.push({ role: msg.role, content: msg.content }); continue; } // 工具循环构造的消息原样透传
-    result.push({ role: msg.role, content: msg.content || "" });
+    if (msg.raw) { result.push({ role: msg.role, content: msg.content }); lastIsRaw = true; continue; } // 工具循环构造的消息原样透传
+    const content = msg.content || "";
+    const prev = result[result.length - 1];
+    if (!lastIsRaw && prev && prev.role === msg.role && typeof prev.content === "string" && typeof content === "string") {
+      prev.content = `${prev.content}\n\n${content}`;
+      continue;
+    }
+    result.push({ role: msg.role, content });
+    lastIsRaw = false;
   }
   return result;
 }

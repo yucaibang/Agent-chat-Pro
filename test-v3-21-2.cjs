@@ -138,14 +138,15 @@ async function main() {
     assert.strictEqual(hits.length, 0, hits.map(h => `use@${h.use}`).join(", "));
   });
 
-  await test("A2. main.cjs：TDZ 风险白名单快照（已知 9 处合法形态，新名字 = 0）", () => {
+  await test("A2. main.cjs：TDZ 风险白名单快照（已知 11 处合法形态，新名字 = 0）", () => {
     const src = fs.readFileSync(path.join(ROOT, "src/main/main.cjs"), "utf8");
     const hits = scanTdz(src);
     const names = [...new Set(hits.map(h => h.name))].sort();
     const WHITE = ["executeCompact", "groupDeps", "lastKnownContext", "maybeAutoCompact", "statusCenter"].sort(); // v3.35.6 +groupDeps（群聊 handler 局部依赖构造器，先声明后用合法形态）
     assert.deepStrictEqual(names, WHITE, `main.cjs 出现非白名单 TDZ 形态：${names.join(",")}`);
     // executeCompact 2 处：maybeAutoCompact 的 SSH/本机分支 + cloud 分支（v3.56.0 云端自动压缩同型调用，均先注册回调后声明 const 箭头，运行时安全）
-    assert.strictEqual(hits.length, 9, `main.cjs 命中应为已知 9 处（v3.35.6 +groupDeps 1；statusCenter 1 + lastKnownContext 4 + maybeAutoCompact 1 + executeCompact 2［v3.56.0 cloud 分支 +1］），实际 ${hits.length}`);
+    // lastKnownContext +2（v3.56.1 cloudCallbacks.onUsage 云端喂链 get/set——沿 SSH 路同函数 onUsage 先例同型合法形态）
+    assert.strictEqual(hits.length, 11, `main.cjs 命中应为已知 11 处（v3.35.6 +groupDeps 1；statusCenter 1 + lastKnownContext 6［4+2 v3.56.1 喂链］ + maybeAutoCompact 1 + executeCompact 2），实际 ${hits.length}`);
   });
 
   await test("A3. 其余模块 TDZ 白名单快照（timer/socket/stream/responseTimer/signal-chain 合法形态；其余模块 0 命中）", () => {

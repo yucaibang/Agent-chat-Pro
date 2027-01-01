@@ -205,9 +205,13 @@ async function runModuleTests() {
     attachments.applyCloudAttachmentsToMessages(m1, { textBlocks: [], images: [{ name: "a.png", mimeType: "image/png", base64: "QUJD" }], notes: [] }, { provider: "anthropic" });
     const content = m1[0].content;
     assert.ok(Array.isArray(content), "content 应回升为数组");
-    assert.strictEqual(content.length, 1, "纯图片负载：仅一个 image 块");
+    // v3.56.1 修复（Bug#4）：纯图片负载（textSuffix 空）旧版丢用户正文，此处不再固化该缺陷——
+    // baseText「看图」须保留在 text 块（image 前 + text 后，mergedText=baseText）。
+    assert.strictEqual(content.length, 2, "纯图片负载：image + 正文 text 两个块");
     assert.strictEqual(content[0].type, "image", "Anthropic 图片形态");
     assert.deepStrictEqual(content[0].source, { type: "base64", media_type: "image/png", data: "QUJD" }, "source=base64 形态");
+    assert.strictEqual(content[1].type, "text", "正文 text 块保留");
+    assert.strictEqual(content[1].text, "看图", "纯图片负载正文不丢（v3.56.1 修复）");
     const m2 = [{ role: "user", content: "看图" }];
     attachments.applyCloudAttachmentsToMessages(m2, { textBlocks: ["📎 附件 a.txt：\n```\n内容\n```"], images: [{ name: "a.png", mimeType: "image/png", base64: "QUJD" }], notes: [] }, { provider: "anthropic" });
     assert.strictEqual(m2[0].content[0].type, "image", "图片在前");
@@ -311,11 +315,13 @@ async function runRendererTests() {
     assert.ok(settingsSrc.includes('input.theme || previous.theme || "dark"'), "theme 直通持久化（无白名单挡路）");
   });
 
-  await test("C3. 粘贴上传：paste 监听收集文件项 → addFiles（新功能④，仅在有文件时 preventDefault）", () => {
+  await test("C3. 粘贴上传：paste 监听收集文件项 → addFiles（新功能④，仅有文件时 preventDefault）", () => {
     assert.ok(rendererSrc.includes('addEventListener("paste", (event) => {'), "paste 监听在册");
     assert.ok(rendererSrc.includes("clipboardData?.items"), "剪贴板 items 读取");
     assert.ok(rendererSrc.includes('item.kind !== "file"'), "只收集文件项");
-    assert.ok(rendererSrc.includes("if (pasted.length) {") && rendererSrc.includes("event.preventDefault();") && rendererSrc.includes("addFiles(pasted);"), "有文件才 preventDefault 并走 addFiles");
+    // v3.56.1（Bug#6）混合内容守卫：同剪贴板「文本+图片」并存时交还浏览器默认贴字，不再吞文本
+    assert.ok(rendererSrc.includes("if (pasted.length && !hasText) {"), "仅「有文件且无文本条目」时接管（混合内容贴字不吞）");
+    assert.ok(rendererSrc.includes("event.preventDefault();") && rendererSrc.includes("addFiles(pasted);"), "接管时 preventDefault 并走 addFiles");
   });
 
   await test("C4. 录音可视化（bug①）：28 根波形条 + RMS 滚动窗口 + rAF 驱动 + 时长标签", () => {
@@ -363,12 +369,12 @@ async function runRendererTests() {
 
 async function runVersionTests() {
   console.log("\n── D. 版本自洽 ──");
-  await test("D1. package.json = 3.56.0 且 README badge 自洽", () => {
+  await test("D1. package.json = 3.56.1 且 README badge 自洽", () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
-    assert.strictEqual(pkg.version, "3.56.0", "package.json 应升到 3.56.0");
+    assert.strictEqual(pkg.version, "3.56.1", "package.json 应为 3.56.1（v3.56.1 自查修复轮 bump，守门在 test-v3-56-1）");
     const readme = read("README.md");
-    assert.strictEqual((readme.match(/badge\/version-([\d.]+)-blue\.svg/) || [])[1], "3.56.0", "README 版本 badge 自洽");
-    assert.ok(readme.includes("tests-88%20files%20green"), "README 测试数 badge = 88 件（含本件）");
+    assert.strictEqual((readme.match(/badge\/version-([\d.]+)-blue\.svg/) || [])[1], "3.56.1", "README 版本 badge 自洽");
+    assert.ok(readme.includes("tests-89%20files%20green"), "README 测试数 badge = 89 件（含 test-v3-56-1）");
   });
 }
 
