@@ -135,6 +135,9 @@ function createAskUserRegistry(timeoutMs = 480000) {
 
 /** v3.24.0 AI 选择题提问约定（拼进云端 system prompt：让 AI 知道何时用 ask_user） */
 const ASK_USER_HINT = "\n\n【向用户提问的约定】当任务需要用户在有限选项中做决策（选方案/确认操作/补关键信息）时，且仅当确实需要时，调用 ask_user 工具向用户提出单选问题：question 一句话说明要决策什么，options 提供 2~4 个互斥选项（每个是简短选项名，可带一句话说明用「——」衔接）。不要在正文里罗列选项替代提问；用户选择后你会收到工具结果，再继续任务。";
+
+/** v3.60.0 任务树约定（拼进云端 system prompt：让 AI 知道何时建树、怎么推进、验收纪律） */
+const TASK_TREE_HINT = "\n\n【任务树推进的约定】当用户请求可拆解为 3 个以上有明确完成标准的步骤时，先用 task_tree_start 建一棵任务树（面板上用户能看到你的计划并逐节点勾选/验收），再用 task_node_status 逐节点推进，纪律：①一次对话只维护一棵树；②每节点只做该节点目标内的事，做完必须发 verify-request 提交验收（附自检结论 note），不要一次性改完所有节点再报；③被用户打回的节点按反馈修正后 phase=retry 重做，重试预算用尽就如实停下向用户说明，不要硬闯；④policy 只在确实高危的节点才设 ask，不要全树都问；⑤简单任务（单步问答、闲聊、一句话修改）禁止建树，直接做。";
 /* v3.53.0 可视化渲染位：教模型在合适时机输出图示块（消息区自动渲染；失败自动回退源码，模型无需兜底） */
 const VISUAL_HINT = "\n\n【图示输出的约定（加分项，不强求）】当内容用图更清楚时，优先输出可渲染的图示块而不是纯文字描述，两种块：①流程图/时序图/状态图等用 ```mermaid 代码块（标准 Mermaid 语法，如 graph TD / sequenceDiagram）；②数据图表（柱线饼散点雷达等）用 ```echarts 代码块（内容是单个合法 JSON，值为完整 ECharts option 配置对象，含 series/xAxis 等必要字段，不要裹引号外层）。块前给一两句说明，块后不再重复同样内容；语法必须完整可解析，不确定语法时宁可不用。桌面软件没有联网渲染需求，不要输出第三方图表占位链接。";
 
@@ -199,6 +202,56 @@ function toolDefinitions(allowCommand, desktopControlEnabled = false) {
             expect: { type: "string", description: "期望产出形式，如「500 字内中文摘要」" }
           },
           required: ["task"]
+        }
+      }
+    },
+    {
+      // v3.60.0 任务树 Harness 化（设计案 s2 方向①）：一次提交整棵计划树（Plan→Act→Verify），
+      // 状态/重试预算/树上限收口在主进程 task-tree.cjs；用户验收（认可/打回）走面板悬等
+      type: "function",
+      function: {
+        name: "task_tree_start",
+        description: "创建一棵任务计划树（Plan→Act→Verify），用于多步骤长任务的计划展示与逐节点验收。仅当任务可拆解为 3 个以上有明确完成标准的步骤时使用；简单任务、单步问答、闲聊禁止建树。nodes 按执行顺序给出（可两层嵌套表示子步骤），每个节点 title 是一句话目标、detail 写清楚怎么做与完成标准。建树成功后必须用 task_node_status 逐节点执行（phase=start 开始，做完发 verify-request 提交验收，被用户打回则按反馈修正后重做），不得跳过验收一步改完所有节点。",
+        parameters: {
+          type: "object",
+          properties: {
+            objective: { type: "string", description: "整棵树的总目标（一句话）" },
+            nodes: {
+              type: "array",
+              description: "计划节点列表（按执行顺序；每节点 {id,title,detail}，id 用 n1/n2 这样简短唯一标识）",
+              items: {
+                type: "object",
+                properties: {
+                  id: { type: "string", description: "节点唯一标识，如 n1、n2" },
+                  title: { type: "string", description: "节点目标（一句话，用户在面板上看的就是它）" },
+                  detail: { type: "string", description: "做法与完成标准（可选，≤500 字）" },
+                  policy: { type: "string", enum: ["auto", "ask"], description: "auto=直接执行（默认）；ask=执行前需用户批准（仅高危节点用）" },
+                  retryBudget: { type: "number", description: "最大尝试次数（默认 2，范围 1~5）" },
+                  children: { type: "array", description: "子步骤节点（同结构，最多嵌套 4 层）" }
+                },
+                required: ["id", "title"]
+              }
+            }
+          },
+          required: ["objective", "nodes"]
+        }
+      }
+    },
+    {
+      // v3.60.0 任务树推进工具：AI 报告节点状态变化；verify-request 悬等用户验收（认可/打回），
+      // 超时=自动认可（防用户离场整树卡死）；审批（policy=ask）在 phase=start 时送批
+      type: "function",
+      function: {
+        name: "task_node_status",
+        description: "推进任务树单节点：phase=start（开始执行该节点，policy=ask 的节点此刻送用户批准）；做完用 phase=verify-request 提交验收并附自检结论 note（验收超时视为自动通过）；verify-pass/verify-fail 用于用户已确认的场景；phase=retry 重做被打回的节点（遵守重试预算，预算用尽整树停滞要向用户说明）。每个节点完成验收后，工具结果里会告知下一个待执行节点，按它继续。",
+        parameters: {
+          type: "object",
+          properties: {
+            nodeId: { type: "string", description: "目标节点 id（task_tree_start 时你给的 id）" },
+            phase: { type: "string", enum: ["start", "verify-request", "verify-pass", "verify-fail", "retry"], description: "状态推进动作" },
+            note: { type: "string", description: "自检结论/失败原因/给用户的一句话说明（verify-request 必附，≤300 字）" }
+          },
+          required: ["nodeId", "phase"]
         }
       }
     },
@@ -1367,6 +1420,7 @@ module.exports = {
   SEARCH_SOURCES,
   collectCandidateFiles,
   createAskUserRegistry,
+  TASK_TREE_HINT,
   normalizeAskOption,
   ASK_USER_TIMEOUT,
   ASK_USER_STOPPED,

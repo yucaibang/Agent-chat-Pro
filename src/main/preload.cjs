@@ -123,6 +123,13 @@ contextBridge.exposeInMainWorld("agentChatPro", {
   onSubagentEvent: (handler) => ipcRenderer.on("chat:subagent-event", (_event, payload) => {
     try { handler(payload || {}); } catch { /* 同上 */ }
   }),
+  // v3.60.0 任务树事件通道（chat:event type=task-tree 树快照全推，面板全量重渲染）
+  onTaskTreeEvent: (handler) => ipcRenderer.on("chat:task-tree-event", (_event, payload) => {
+    try { handler(payload || {}); } catch { /* 同上 */ }
+  }),
+  taskTreeAccept: (payload) => ipcRenderer.invoke("task-tree:accept", payload),
+  taskTreeReject: (payload) => ipcRenderer.invoke("task-tree:reject", payload),
+  taskTreeToggle: (payload) => ipcRenderer.invoke("task-tree:toggle", payload),
   sendMessage: (input) => {
     auditSignal({
       requestId: input?.id,

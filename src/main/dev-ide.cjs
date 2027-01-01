@@ -23,6 +23,43 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 const path = require("path");
+const { execFile } = require("child_process"); // v3.60.0 git 状态只读面
+const { promisify } = require("util");
+const execFileAsync = promisify(execFile);
+
+/**
+ * v3.60.0 开发面板 git 状态面（DSH-better-sidebar 文件树 git 着色形态参照）：
+ * 对工作目录跑一次只读 `git status --porcelain`，解析为 {rel路径→状态码}，
+ * 供渲染层文件树着色（M=已修改 / ??=未跟踪）与改动徽标。
+ * 边界：①只读不写，失败（无仓库/无 git/超时 8s）一律返回 null，树照常渲染不着色；
+ * ②porcelain 路径相对仓库根——先 rev-parse --show-prefix 换算为工作目录 rel；
+ * ③SSH 远端面本轮不接（远端 exec 通道未开，挂账），本面仅 local 路由生效。
+ */
+async function localGitStatus(abs) {
+  try {
+    const prefix = (await execFileAsync("git", ["rev-parse", "--show-prefix"], { cwd: abs, timeout: 8000, windowsHide: true })).stdout.trim().replace(/\\/g, "/");
+    const { stdout } = await execFileAsync("git", ["status", "--porcelain", "--untracked-files=normal"], { cwd: abs, timeout: 8000, maxBuffer: 1024 * 1024, windowsHide: true });
+    const map = {};
+    for (const lineRaw of String(stdout || "").split("\n")) {
+      const line = lineRaw.trimEnd();
+      if (line.length < 4) continue;
+      const code = line.slice(0, 2);
+      let p = line.slice(3).trim();
+      if (p.startsWith('"') && p.endsWith('"')) {
+        try { p = JSON.parse(p); } catch { p = p.slice(1, -1); }
+      }
+      p = String(p).replace(/\\/g, "/");
+      if (prefix && p.startsWith(prefix)) p = p.slice(prefix.length); // 仓库根路径 → 工作目录 rel
+      const arrow = p.indexOf(" -> ");
+      if (arrow >= 0) p = p.slice(arrow + 4); // 改名行取新路径
+      if (!p || p.endsWith("/")) continue; // 折叠目录行不映射单文件
+      map[p] = code;
+    }
+    return map;
+  } catch {
+    return null;
+  }
+}
 
 const IDE_MAX_FILE_BYTES = 128 * 1024;
 const IDE_DIR_MAX = 500;
@@ -181,7 +218,10 @@ function makeLocalIde(deps) {
         entries.push({ name, type, size, hidden: name.startsWith(".") });
       }
       const clipped = clipEntries(sortEntries(entries));
-      return { entries: clipped.entries, truncated: clipped.truncated, abs };
+      // v3.60.0：仅根目录列出时顺带查一次全仓 git 状态（子目录展开不重查省进程）；
+      // localGitStatus 失败=null（无仓库/无 git/超时），渲染层保留旧值或不着色
+      const gitStatus = rel === "" ? await localGitStatus(abs) : undefined;
+      return { entries: clipped.entries, truncated: clipped.truncated, abs, gitStatus };
     },
     async read({ config, rel }) {
       const abs = assertInsideLocal(config.workingDirectory, rel);
@@ -291,6 +331,7 @@ function makeIdeToolkit(deps) {
 
 module.exports = {
   makeIdeToolkit,
+  localGitStatus,
   assertInsidePosix,
   assertInsideLocal,
   isSshResourceMissing,

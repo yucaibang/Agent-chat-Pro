@@ -500,8 +500,10 @@ async function runDevPanelTests() {
     assert.strictEqual(empty.hidden, true);
     assert.strictEqual(active.hidden, false, "有编辑中文件应显示正在编辑区");
     assert.strictEqual(activeFile.textContent, "/proj/hero.py");
-    assert.strictEqual(feed.children.length, 1);
-    const row = feed.children[0];
+    // v3.60.0 feed 分组：改动组前有「本轮改动」组头——children=[组头, 行]
+    assert.strictEqual(feed.children.length, 2, "改动组组头+一行");
+    assert.strictEqual(feed.children[0].textContent, "本轮改动", "v3.60.0 分组组头=本轮改动");
+    const row = feed.children[1];
     assert.ok(String(row.className).includes("dev-feed-row"));
     assert.ok(String(row.children[0].className).includes("queued"), "running 应黄点");
     assert.strictEqual(row.children[1].textContent, "hero.py");
@@ -513,8 +515,8 @@ async function runDevPanelTests() {
     rd();
     assert.strictEqual(active.hidden, true, "编辑完成后正在编辑区应收起");
     assert.strictEqual(getFake("#dev-rail-dot").classList.contains("busy"), false, "busy 点应灭");
-    assert.strictEqual(feed.children[0].children[2].textContent, "已编辑");
-    assert.ok(String(feed.children[0].children[0].className).includes("edit"), "写文件完成转绿点");
+    assert.strictEqual(feed.children[1].children[2].textContent, "已编辑");
+    assert.ok(String(feed.children[1].children[0].className).includes("edit"), "写文件完成转绿点");
   });
 
   await test("I4 折叠开合（仅会话内，不落盘）+ 主备模式 pill 记忆", () => {

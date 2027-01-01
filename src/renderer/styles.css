@@ -1460,6 +1460,53 @@ body.devpanel-absent .dev-panel, body.devpanel-absent .dev-rail { display: none 
 .subagent-line { color: var(--text-secondary); padding: 2px 0; }
 .subagent-line.subagent-done { color: #4eb96a; }
 .subagent-line.subagent-failed, .subagent-line.subagent-rejected { color: #f0a099; }
+
+/* ── v3.60.0 任务树三态面板（计划勾选/执行高亮/验收两键；克制：只多两态不塞全文）── */
+.task-tree {
+  margin: 6px 0 0; padding: 6px 10px; font-size: 12px;
+  border-left: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  border-radius: 0 8px 8px 0;
+}
+.task-tree summary { cursor: pointer; color: var(--text-secondary); user-select: none; }
+.task-tree-body { margin-top: 4px; display: flex; flex-direction: column; gap: 2px; }
+.task-tree-node { display: flex; align-items: baseline; gap: 6px; padding: 2px 4px; border-radius: 6px; color: var(--text-secondary); }
+.task-tree-depth-2 { padding-left: 18px; }
+.task-tree-depth-3 { padding-left: 30px; }
+.task-tree-depth-4 { padding-left: 42px; }
+.task-tree-dot { flex: 0 0 auto; font-size: 11px; }
+.task-tree-toggle { cursor: pointer; opacity: .7; user-select: none; }
+.task-tree-toggle:hover { opacity: 1; color: var(--text-primary); }
+.task-tree-title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.task-tree-meta { flex: 0 0 auto; color: var(--text-tertiary); font-size: 11px; }
+.task-tree-note { flex: 1 0 100%; color: var(--text-tertiary); padding-left: 20px; overflow-wrap: anywhere; }
+.task-tree-planned .task-tree-dot { color: var(--text-tertiary); }
+.task-tree-skipped { opacity: .55; }
+.task-tree-skipped .task-tree-title { text-decoration: line-through; }
+.task-tree-executing { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text-primary); }
+.task-tree-executing .task-tree-dot { color: var(--accent); }
+.task-tree-verifying { background: color-mix(in srgb, #e8b84f 14%, transparent); color: var(--text-primary); }
+.task-tree-done .task-tree-dot { color: #4eb96a; }
+.task-tree-failed .task-tree-dot, .task-tree-failed .task-tree-title { color: #f0a099; }
+.task-tree-retrying .task-tree-dot { color: #e8b84f; }
+.task-tree-paused .task-tree-dot { color: var(--text-tertiary); }
+.task-tree-actions { flex: 1 0 100%; display: flex; gap: 8px; padding: 4px 0 2px 20px; }
+.task-tree-btn {
+  border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--text-primary); border-radius: 7px; padding: 3px 12px; font-size: 12px; cursor: pointer;
+}
+.task-tree-btn:hover { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+.task-tree-btn-reject { border-color: #f0a099; background: color-mix(in srgb, #f0a099 14%, transparent); }
+.task-tree-btn-reject:hover { background: color-mix(in srgb, #f0a099 28%, transparent); }
+
+/* ── v3.60.0 开发面板 git 着色 + 改动分组（DSH「本轮 AI 改动」视角开发面板式落地）── */
+.dev-tree-row.dev-tree-git-modified { color: #e8b84f; }
+.dev-tree-row.dev-tree-untracked { color: #4eb96a; }
+.tree-git-badge {
+  margin-left: 4px; padding: 0 4px; border-radius: 4px; font-size: 10px; line-height: 14px;
+  background: color-mix(in srgb, var(--text-tertiary) 20%, transparent); color: inherit; flex: 0 0 auto;
+}
+.dev-feed-group { font-size: 11px; color: var(--text-tertiary); margin: 4px 0 2px; }
 /* 子 Agent 汇报轻注记 */
 .message.subagent-note { opacity: .75; font-size: 13px; }
 /* 建群对话框 */

@@ -58,8 +58,13 @@ function countOccurrences(haystack, needle) {
 function loadIdeModule() {
   const sandbox = {
     require: (name) => {
+      // v3.60.0 白名单展宽：path/child_process/util 三族——child_process 仅 execFile 只读查询
+      // （localGitStatus：git rev-parse --show-prefix + status --porcelain，不写盘不碰 git 写命令），
+      // util 仅 promisify 包装；本模块其余依赖面保持零增量
       if (name === "path") return require("path");
-      throw new Error(`dev-ide.cjs 只允许 require path（收到 ${name}）`);
+      if (name === "child_process") return require("child_process");
+      if (name === "util") return require("util");
+      throw new Error(`dev-ide.cjs 依赖白名单 path/child_process/util（收到 ${name}）`);
     },
     Buffer, // vm 上下文不继承宿主全局——decodeText/Buffer 转换必需注回
     TextDecoder, // TextDecoder（fatal 解码）同理
@@ -155,9 +160,9 @@ function makeFakeFs(opts = {}) {
 
 /* ── A 组：dev-ide.cjs 行为级真跑 ── */
 async function runIdeRuntimeTests() {
-  await test("A0. 模块结构锚：五导出 + 上限常量 + 仅依赖 path（vm 依赖白名单自证）", () => {
+  await test("A0. 模块结构锚：六导出 + 上限常量 + 依赖白名单 path/child_process/util（vm 自证）", () => {
     const ide = loadIdeModule();
-    for (const key of ["makeIdeToolkit", "assertInsidePosix", "assertInsideLocal", "decodeText", "checkTextPayload", "sortEntries", "clipEntries", "IDE_MAX_FILE_BYTES", "IDE_DIR_MAX"]) {
+    for (const key of ["makeIdeToolkit", "localGitStatus", "assertInsidePosix", "assertInsideLocal", "decodeText", "checkTextPayload", "sortEntries", "clipEntries", "IDE_MAX_FILE_BYTES", "IDE_DIR_MAX"]) {
       assert.ok(key in ide, `导出 ${key} 应在册`);
     }
     assert.strictEqual(ide.IDE_MAX_FILE_BYTES, 128 * 1024, "单编辑文件上限 128KB");

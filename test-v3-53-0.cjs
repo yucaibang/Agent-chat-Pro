@@ -10,12 +10,12 @@
  *     trigram + LIKE 兜底 + 向量 BLOB 纯 JS 余弦 + RRF 三路融合，零新增 npm 依赖；
  *     embed 默认 111 ollama nomic-embed-text（768 维），失败自动降级 FTS-only。
  *   ③桌面控制：desktop-agent.cjs —— robotjs（prebuilds 包内全平台）+护栏：desktopControlEnabled
- *     开关默认关（toolDefinitions 条件注册=15 件第三态）、写类动作 TTL 授权（10 分钟）、
+ *     开关默认关（toolDefinitions 条件注册=18 件第三态，v3.60.0）、写类动作 TTL 授权（10 分钟）、
  *     审计日志、 modifiers 白名单（control/shift/alt）、系统键（win/meta/super）一律拒。
  *   ④可视化渲染位：visual-renderer.js —— mermaid 11.17.2（CVE 线 ≥11.10）securityLevel strict
  *     + DOMPurify FORBID 清单 + echarts 纯 JSON.parse；renderer 扫 ```mermaid/```echarts 完成态块。
  *
- * 工具面三态快照：13（基础，含 knowledge_search）/ 14（+run_command）/ 15（+desktop_control）。
+ * 工具面三态快照：16（基础，v3.60.0 起）/ 17（+run_command）/ 18（+desktop_control）。
  * 注：本测试离线跑——知识库向量路与 embed 走 111 真机链（2026-12-12 开发轮已真跑记录），
  *     守门用 FTS-only 降级路径 + 空库提示 + 纯函数面。
  */
@@ -60,20 +60,21 @@ const test = async (label, fn) => {
 };
 
 (async () => {
-  console.log("── ①工具面三态快照（14/15/16，v3.57.0 rename_conversation 入基础面）──");
-  await test("基础 14 件含 knowledge_search/rename_conversation 且不含 desktop_control/run_command", () => {
+  console.log("── ①工具面三态快照（16/17/18，v3.60.0 任务树两件入基础面）──");
+  await test("基础 16 件含 knowledge_search/rename_conversation/task_tree 两件 且不含 desktop_control/run_command", () => {
     const tools = cloudTools.toolDefinitions(false, false);
     const names = tools.map((t) => t.function.name);
-    assert.strictEqual(tools.length, 14, `基础=14，实 ${tools.length}`);
+    assert.strictEqual(tools.length, 16, `基础=16，实 ${tools.length}`);
     assert.strictEqual(names.includes("knowledge_search"), true, "knowledge_search 必在基础面（只读与命令开关无关）");
     assert.strictEqual(names.includes("rename_conversation"), true, "v3.57.0 rename_conversation 在基础面（纯对话元数据，无安全开关耦合）");
+    assert.strictEqual(names.includes("task_tree_start") && names.includes("task_node_status"), true, "v3.60.0 任务树两件在基础面");
     assert.strictEqual(names.includes("desktop_control"), false, "默认不注册桌面控制");
     assert.strictEqual(names.includes("run_command"), false);
   });
-  await test("开命令 15 件 / 开命令+桌面 16 件含 desktop_control", () => {
-    assert.strictEqual(cloudTools.toolDefinitions(true, false).length, 15);
+  await test("开命令 17 件 / 开命令+桌面 18 件含 desktop_control", () => {
+    assert.strictEqual(cloudTools.toolDefinitions(true, false).length, 17);
     const names = cloudTools.toolDefinitions(true, true).map((t) => t.function.name);
-    assert.strictEqual(names.length, 16);
+    assert.strictEqual(names.length, 18);
     assert.strictEqual(names.includes("desktop_control"), true);
   });
   await test("knowledge_search 定义带 query 必填/k 上限 20 说明", () => {

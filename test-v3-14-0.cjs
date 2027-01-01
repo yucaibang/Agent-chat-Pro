@@ -81,12 +81,15 @@ function makeWorkdir() {
 (async () => {
   console.log("\n═══ cloud-tools.cjs 工具集与安全沙盒 ═══");
 
-  await test("toolDefinitions：默认 14 工具（v3.50.0 四件套+二期两件+knowledge_search+v3.57.0 rename_conversation），allowCommand 时 15 个", () => {
-    assert.strictEqual(toolDefinitions(false).length, 14);
-    assert.strictEqual(toolDefinitions(true).length, 15);
+  await test("toolDefinitions：默认 16 工具（v3.50.0 四件套+二期两件+knowledge_search+v3.57.0 rename_conversation+v3.60.0 任务树两件），allowCommand 时 17 个", () => {
+    assert.strictEqual(toolDefinitions(false).length, 16);
+    assert.strictEqual(toolDefinitions(true).length, 17);
     assert.ok(toolDefinitions(false).map((t) => t.function.name).includes("rename_conversation"), "v3.57.0 对话改名工具在基础面");
     const namesAll = toolDefinitions(false).map((t) => t.function.name);
     assert.ok(namesAll.includes("spawn_agent"), "子 Agent 包工头工具在册（模块四）");
+    // v3.60.0 任务树两件在册（task_tree_start/task_node_status，设计案 s2 方向①）
+    assert.ok(namesAll.includes("task_tree_start"), "任务树建树工具在册");
+    assert.ok(namesAll.includes("task_node_status"), "任务树推进工具在册");
     // v3.50.0 四件套在册（search_files/web_search/http_request/schedule_task）
     for (const expected of ["search_files", "web_search", "http_request", "schedule_task"]) {
       assert.ok(namesAll.includes(expected), `四件套缺 ${expected}`);
@@ -276,7 +279,7 @@ function makeWorkdir() {
 
   await test("buildAnthropicBody：tools 转 input_schema 格式", () => {
     const body = buildAnthropicBody([{ role: "user", content: "hi" }], { tools: toolDefinitions(false) });
-    assert.strictEqual(body.tools.length, 14); // +v3.57.0 rename_conversation（基础面 14 工具）
+    assert.strictEqual(body.tools.length, 16); // +v3.57.0 rename_conversation+v3.60.0 任务树两件（基础面 16 工具）
     const schemaNames = body.tools.map((t) => t.name);
     assert.ok(schemaNames.includes("search_files") && schemaNames.includes("schedule_task"), "四件套随双协议转换");
     assert.ok(body.tools[0].input_schema);
@@ -302,7 +305,7 @@ function makeWorkdir() {
       assert.strictEqual(result.toolCalls[0].name, "read_file");
       assert.strictEqual(result.toolCalls[0].arguments, '{"path":"a.txt"}');
       const sent = JSON.parse(requests[0].body);
-      assert.ok(Array.isArray(sent.tools) && sent.tools.length === 14, "请求体应带 tools（基础面 14 工具，v3.57.0 rename_conversation 在册）");
+      assert.ok(Array.isArray(sent.tools) && sent.tools.length === 16, "请求体应带 tools（基础面 16 工具，v3.57.0 改名+v3.60.0 任务树两件在册）");
     } finally {
       server.close();
     }

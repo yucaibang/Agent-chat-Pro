@@ -1319,23 +1319,41 @@ function renderDevPanel() {
   if (railDot) railDot.classList.toggle("busy", Boolean(editing));
   if (railLabel) railLabel.textContent = editing ? devPanelBasename(editing.path) : "开发";
   feed.replaceChildren();
-  for (const it of items.slice(0, DEV_PANEL_FEED_LIMIT)) {
-    const row = document.createElement("div");
-    row.className = "dev-feed-row";
-    const dot = document.createElement("span");
-    dot.className = "dev-feed-dot " + (it.running.size > 0 ? "queued" : it.lastStatus === "failed" ? "failed" : it.op === "edit" ? "edit" : "read");
-    const name = document.createElement("span");
-    name.className = "dev-feed-name";
-    name.textContent = it.name;
-    name.title = it.path;
-    const op = document.createElement("span");
-    op.className = "dev-feed-op";
-    op.textContent = it.op === "edit" ? (it.running.size > 0 ? "编辑中" : "已编辑") : (it.running.size > 0 ? "查看中" : "已查看");
-    const time = document.createElement("span");
-    time.className = "dev-feed-time";
-    time.textContent = devPanelClock(it.lastTs);
-    row.append(dot, name, op, time);
-    feed.append(row);
+  // v3.60.0（DSH「本轮 AI 改动」视角的开发面板式落地，克制不引 diff/提交面）：
+  // feed 分两组——「本轮改动」（AI 写过的文件）置顶在前，「只读查看」在后；总条数上限不变
+  const changed = items.filter((it) => it.op === "edit");
+  const viewedOnly = items.filter((it) => it.op !== "edit");
+  const groups = [
+    { label: "本轮改动", list: changed },
+    { label: "只读查看", list: viewedOnly }
+  ];
+  let rowCount = 0;
+  for (const group of groups) {
+    if (!group.list.length) continue;
+    const head = document.createElement("div");
+    head.className = "dev-feed-group";
+    head.textContent = group.label;
+    feed.append(head);
+    for (const it of group.list) {
+      if (rowCount >= DEV_PANEL_FEED_LIMIT) break;
+      rowCount += 1;
+      const row = document.createElement("div");
+      row.className = "dev-feed-row";
+      const dot = document.createElement("span");
+      dot.className = "dev-feed-dot " + (it.running.size > 0 ? "queued" : it.lastStatus === "failed" ? "failed" : it.op === "edit" ? "edit" : "read");
+      const name = document.createElement("span");
+      name.className = "dev-feed-name";
+      name.textContent = it.name;
+      name.title = it.path;
+      const op = document.createElement("span");
+      op.className = "dev-feed-op";
+      op.textContent = it.op === "edit" ? (it.running.size > 0 ? "编辑中" : "已编辑") : (it.running.size > 0 ? "查看中" : "已查看");
+      const time = document.createElement("span");
+      time.className = "dev-feed-time";
+      time.textContent = devPanelClock(it.lastTs);
+      row.append(dot, name, op, time);
+      feed.append(row);
+    }
   }
 }
 
@@ -1362,7 +1380,8 @@ const ideState = {
   truncated: new Map(),          // rel → 目录超限截断标记
   tabs: [],                      // 已开文件 [{rel, content, initial, dirty, size, mode, lines}]
   active: -1,
-  spaceMode: ""                  // 当前工作空间（主进程裁定 ssh/cloud/local；v3.48.1 空间守卫）
+  spaceMode: "",                 // 当前工作空间（主进程裁定 ssh/cloud/local；v3.48.1 空间守卫）
+  gitStatus: null                // v3.60.0 工作目录 git 状态（rel → 状态码；null=无仓库/SSH 面）
 };
 
 function ideModeLabel(mode) {
@@ -1393,6 +1412,10 @@ async function ideLoadDir(rel) {
     ideState.spaceMode = result.mode;
     ideState.entries.set(rel, result.entries || []);
     ideState.truncated.set(rel, Boolean(result.truncated));
+    // v3.60.0：仅根目录响应携带 gitStatus（子目录 undefined=保留旧值；null=无仓库/SSH 面清空）
+    if (rel === "" && Object.prototype.hasOwnProperty.call(result, "gitStatus")) {
+      ideState.gitStatus = result.gitStatus || null;
+    }
     const head = document.querySelector("#dev-files-space");
     if (head) head.textContent = `${ideModeLabel(result.mode)} · ${result.abs || ""}`;
     if (Number(ideState.truncated.get(rel)) === 0) ideState.truncated.delete(rel);
@@ -1452,6 +1475,16 @@ function ideBuildRows(rel, depth) {
     labelName.className = "tree-name";
     labelName.textContent = entry.name;
     row.append(icon, labelName);
+    // v3.60.0：git 状态着色（DSH 文件树形态参照）——M=已修改 / ??=未跟踪；徽标点跟随行
+    if (entry.type === "file" && ideState.gitStatus && ideState.gitStatus[childRel]) {
+      const code = ideState.gitStatus[childRel];
+      row.classList.add(code === "??" ? "dev-tree-untracked" : "dev-tree-git-modified");
+      const badge = document.createElement("span");
+      badge.className = "tree-git-badge";
+      badge.textContent = code === "??" ? "U" : code.replace(/\s/g, "") === "A" ? "A" : "M";
+      badge.title = code === "??" ? "未跟踪（新文件）" : `git 状态：${code}`;
+      row.append(badge);
+    }
     if (entry.type === "file" && entry.size) {
       const size = document.createElement("span");
       size.className = "size";
@@ -3376,6 +3409,113 @@ function renderSubagentTreeLine(payload) {
   line.className = `subagent-line subagent-${payload.state || "processing"}`;
   line.textContent = stateLabels[payload.state] || `└─ 子 Agent ${agentName}（${payload.state || ""}）`;
   list.append(line);
+  if (isNearBottom()) elements.messages.scrollTop = elements.messages.scrollHeight;
+}
+
+// ── v3.60.0 任务树三态面板（设计案 s2 方向④，DSH-better-sidebar 任务面板形态参照）──
+// 计划态（planned 行前圈可点=勾选跳过/恢复）/ 执行态（当前节点高亮+尝试轮次）/ 验收态
+// （AI 自检结论+认可/打回两键；policy=ask 节点=「待批准」卡，同两键）。快照全推全量重渲染；
+// 挂靠父轮气泡（messages Map 按 requestId 取消息根，单聊/群轮都入该 Map）。
+// 克制口径（设计案风险条「只多两态不塞全文」）：工具卡不入节点行（照旧在气泡工具区渲染）。
+const taskTreePanels = new Map(); // requestId → panel root（后台任务切走时随死引用清理）
+
+function renderTaskTreePanel(payload) {
+  const requestId = String(payload?.requestId || "");
+  const tree = payload?.tree;
+  if (!requestId || !tree || !Array.isArray(tree.nodes)) return;
+  const host = messages.get(requestId);
+  if (!host || !document.contains(host)) {
+    taskTreePanels.delete(requestId); // 切对话后的死引用：后台任务快照暂不入画（回切重放挂账）
+    return;
+  }
+  let panel = taskTreePanels.get(requestId);
+  if (!panel || !document.contains(panel)) {
+    panel = document.createElement("details");
+    panel.className = "task-tree";
+    const summary = document.createElement("summary");
+    panel.append(summary);
+    const body = document.createElement("div");
+    body.className = "task-tree-body";
+    panel.append(body);
+    const content = host.querySelector(".message-content");
+    if (content) content.before(panel); else host.append(panel);
+    taskTreePanels.set(requestId, panel);
+  }
+  const summary = panel.querySelector("summary");
+  const body = panel.querySelector(".task-tree-body");
+  const dg = tree.digest || { done: 0, active: 0, failed: 0, skipped: 0, total: 0 };
+  const digestLabel = dg.failed > 0
+    ? `${dg.done}/${dg.total} 完成 · ${dg.failed} 失败`
+    : dg.active > 0 ? `${dg.done}/${dg.total} 完成 · 进行中` : `${dg.done}/${dg.total} 完成`;
+  summary.textContent = `└─ 任务树 · ${String(tree.objective || "").slice(0, 40)} · ${digestLabel}`;
+  body.replaceChildren();
+  for (const item of tree.nodes) {
+    const node = item; // 快照为平铺节点（treeSnapshot：{index,depth,id,title,state,...}）
+    const row = document.createElement("div");
+    const depthCls = item.depth > 1 ? ` task-tree-depth-${Math.min(item.depth, 4)}` : "";
+    row.className = `task-tree-node task-tree-${node.state}${depthCls}`;
+    const dot = document.createElement("span");
+    dot.className = "task-tree-dot";
+    dot.textContent = {
+      planned: node.pendingApproval ? "!" : "○",
+      executing: "▶",
+      verifying: "?",
+      done: "✓",
+      failed: "✗",
+      retrying: "↻",
+      paused: "‖",
+      skipped: "◌"
+    }[node.state] || "○";
+    if (node.state === "planned" || node.state === "skipped") {
+      dot.classList.add("task-tree-toggle");
+      dot.title = node.state === "skipped" ? "恢复该节点" : "勾选跳过该节点";
+      dot.addEventListener("click", () => {
+        window.agentChatPro.taskTreeToggle?.({ requestId, nodeId: node.id, skip: node.state !== "skipped" });
+      });
+    }
+    const title = document.createElement("span");
+    title.className = "task-tree-title";
+    title.textContent = `${item.index ? `${item.index}. ` : ""}${node.title}`;
+    const meta = document.createElement("span");
+    meta.className = "task-tree-meta";
+    const pieces = [];
+    if (node.state === "executing") pieces.push(`第 ${node.attempts}/${node.retryBudget} 次尝试`);
+    if (node.state === "failed") pieces.push(`重试 ${node.attempts}/${node.retryBudget}`);
+    if (node.state === "skipped") pieces.push("已勾选跳过");
+    if (node.policy === "ask") pieces.push("高危节点");
+    meta.textContent = pieces.join(" · ");
+    const note = document.createElement("div");
+    note.className = "task-tree-note";
+    if (node.state === "planned" && node.pendingApproval) note.textContent = "该节点为高危节点，等待你批准后才开始执行";
+    else if (node.state === "verifying" && node.note) note.textContent = `AI 自检：${node.note}`;
+    else if (node.state === "failed" && node.note) note.textContent = node.note;
+    else if (node.state === "done" && node.note) note.textContent = node.note;
+    else if (node.detail && node.state === "planned" && !node.pendingApproval) note.textContent = node.detail;
+    row.append(dot, title);
+    if (meta.textContent) row.append(meta);
+    if (note.textContent) row.append(note);
+    if (node.state === "verifying" || (node.state === "planned" && node.pendingApproval)) {
+      const btns = document.createElement("div");
+      btns.className = "task-tree-actions";
+      const accept = document.createElement("button");
+      accept.className = "task-tree-btn";
+      accept.textContent = node.pendingApproval ? "批准执行" : "认可 ✓";
+      accept.addEventListener("click", () => {
+        window.agentChatPro.taskTreeAccept?.({ requestId, nodeId: node.id });
+      });
+      const reject = document.createElement("button");
+      reject.className = "task-tree-btn task-tree-btn-reject";
+      reject.textContent = node.pendingApproval ? "不批准" : "打回 ↺";
+      reject.addEventListener("click", () => {
+        window.agentChatPro.taskTreeReject?.({ requestId, nodeId: node.id });
+      });
+      btns.append(accept, reject);
+      row.append(btns);
+    }
+    body.append(row);
+  }
+  const open = panel.querySelector(".task-tree-actions") || panel.querySelector(".task-tree-executing");
+  panel.open = Boolean(open) || Boolean(tree.nodes?.some?.((n) => ["executing", "verifying"].includes(n.state)));
   if (isNearBottom()) elements.messages.scrollTop = elements.messages.scrollHeight;
 }
 
@@ -7271,6 +7411,10 @@ window.agentChatPro.onGroupDelta(({ id, text }) => {
 window.agentChatPro.onSubagentEvent?.((payload) => {
   // 模块四：树状折叠行（└─ 子 Agent …）；单聊路（无父轮气泡在群登记时）忽略
   renderSubagentTreeLine(payload);
+});
+window.agentChatPro.onTaskTreeEvent?.((payload) => {
+  // v3.60.0 任务树三态面板：快照全推全量重渲染（专用通道 chat:task-tree-event）
+  renderTaskTreePanel(payload);
 });
 // 桥被强制关闭（SSH 断开 / runner 进程被杀）：状态条降级为错误态并清除等待 UI
 window.agentChatPro.onBridgeForceClosed?.((detail) => {

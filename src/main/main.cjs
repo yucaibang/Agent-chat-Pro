@@ -94,7 +94,9 @@ const { executeToolCall, toolDefinitions, MAX_TOOL_ROUNDS } = require("./cloud-t
 const toolApproval = require("./tool-approval.cjs");
 // v3.24.0 模型思考调节：挡位表 + 请求体注入（四字段族）；ask_user 提问约定拼进云端 system prompt
 const { resolveThinkingProfile, normalizeThinkingChoices } = require("./thinking-levels.cjs");
-const { ASK_USER_HINT, SAVE_SKILL_HINT, VISUAL_HINT, createAskUserRegistry, ASK_USER_TIMEOUT, ASK_USER_STOPPED, normalizeAskOption } = require("./cloud-tools.cjs");
+const { ASK_USER_HINT, SAVE_SKILL_HINT, VISUAL_HINT, TASK_TREE_HINT, createAskUserRegistry, ASK_USER_TIMEOUT, ASK_USER_STOPPED, normalizeAskOption } = require("./cloud-tools.cjs");
+// v3.60.0 任务树 Harness 化（设计案 s2 方向①+④）：六态状态机+节点级审批/验收悬等注册表
+const taskTree = require("./task-tree.cjs");
 // v3.53.3 自查修复（发现 A）：上面原漏带 VISUAL_HINT——systemPrompt 拼接引用未 import 常量，
 // 云端单聊每轮发消息必炸 ReferenceError（v3.50.2 Bug A getSkillsDataDir 同型：TDZ 扫描器只查
 // 声明前使用、查不出未定义标识符，装机前自查补闸）。
@@ -106,6 +108,23 @@ const { createKnowledgeBase } = require("./knowledge-base.cjs");
 const { createDesktopAgent } = require("./desktop-agent.cjs");
 // v3.24.0 ask_user 应答注册表（模块级单例；stop 请求 cancelAll 打断悬等）
 const askUserRegistry = createAskUserRegistry();
+// v3.60.0 任务树注册表（验收超时=自动认可/审批超时=拒绝，语义分叉见 task-tree.cjs）+活跃树仓
+const taskTreeRegistry = taskTree.createTaskTreeRegistry();
+const taskTrees = new Map(); // requestId → tree（每轮任务一棵；LRU 上限防涨）
+const TASK_TREES_MAX = 200;
+function taskTreeStore(requestId, tree) {
+  if (taskTrees.size >= TASK_TREES_MAX) {
+    const oldest = taskTrees.keys().next().value;
+    taskTrees.delete(oldest);
+  }
+  taskTrees.set(requestId, tree);
+}
+function taskTreeEmit(sender, requestId) {
+  const tree = taskTrees.get(requestId);
+  if (!tree) return;
+  // 专用通道（chat:task-tree-event，仿 chat:subagent-event 先例）：载全量快照，渲染层不存差分态
+  sendWorkStatusSignal(sender, "chat:task-tree-event", { requestId, tree: taskTree.treeSnapshot(tree) });
+}
 const { collapseRepetition } = require("./repetition-guard.cjs"); // v3.15.5 修复1：复读检测折叠
 // v3.35.6 多 AI 对话（工作）：Agent 池/工作组建档（模块一）+ 群聊引擎与 Sub-Agent 包工头（模块三④）
 const poolModule = require("./agent-pool.cjs");
@@ -1427,6 +1446,24 @@ app.whenReady().then(async () => {
   ipcMain.handle("dev-ide:delete", handleIde("deleteFile"));
   ipcMain.handle("dev-ide:rename", handleIde("renameFile"));
 
+  // v3.60.0 任务树面板三 IPC（设计案 s2 方向④ node:accept/node:reject + 计划态勾选）：
+  // 认可/打回回复验收悬等（registry.respond）；勾选只改 planned/skipped 节点（状态机拒非法转移）
+  ipcMain.handle("task-tree:accept", (_event, payload) => {
+    return taskTreeRegistry.respond(String(payload?.requestId || ""), String(payload?.nodeId || ""), "accepted");
+  });
+  ipcMain.handle("task-tree:reject", (_event, payload) => {
+    return taskTreeRegistry.respond(String(payload?.requestId || ""), String(payload?.nodeId || ""), "rejected");
+  });
+  ipcMain.handle("task-tree:toggle", (event, payload) => {
+    const id = String(payload?.requestId || "");
+    const nodeId = String(payload?.nodeId || "");
+    const tree = taskTrees.get(id);
+    if (!tree) return { ok: false, error: "任务树不存在或已过期" };
+    const r = taskTree.transition(tree, nodeId, Boolean(payload?.skip) ? "skip" : "unskip", {});
+    if (r.ok) taskTreeEmit(event.sender, id);
+    return { ok: Boolean(r.ok), error: r.reason || "" };
+  });
+
   ipcMain.handle("file:preview", async (_event, file) => {
     const mimeType = previewMime(file?.name);
     if (!mimeType) throw new Error("此文件类型不支持图片预览。");
@@ -1630,7 +1667,7 @@ app.whenReady().then(async () => {
       // v3.50.0：再拼 save_skill 技能沉淀约定 + 技能库注入段（判断词汇全文+技能索引；口令不进 prompt）
       // v3.50.2 修复（Bug A）：技能库目录改 schedulerSkillsDataDir()——旧版 getSkillsDataDir 全仓无定义，
       // 云端单聊每轮构建 systemPrompt 必炸 ReferenceError（TDZ 扫描器只查声明前使用，查不出未定义标识符）
-      const systemPrompt = appendPlanConvention(modeConfig?.systemPrompt || "") + ASK_USER_HINT + SAVE_SKILL_HINT + VISUAL_HINT + skillsLibrary.buildSkillsPrompt(skillsLibrary.loadLibrary(schedulerSkillsDataDir()));
+      const systemPrompt = appendPlanConvention(modeConfig?.systemPrompt || "") + ASK_USER_HINT + SAVE_SKILL_HINT + VISUAL_HINT + TASK_TREE_HINT + skillsLibrary.buildSkillsPrompt(skillsLibrary.loadLibrary(schedulerSkillsDataDir()));
       // v3.35.6 修复：删去旧 push——buildMessages 已含刚落库的用户消息，旧版再 push 一次=每轮双发
       // （P12 初版遗留：请求消息序列 user×2，白耗 token 且易致 AI 回答偏题；工具轮 tool 回填不受影响）
       const cloudMessages = buildMessages(conversation, systemPrompt);
@@ -1905,6 +1942,130 @@ app.whenReady().then(async () => {
                   output = `子 Agent 派生未完成（status=${subResult.status}, ${subResult.error?.code || "ERROR"}：${subResult.error?.message || ""}）。请基于现有信息继续，或向用户说明。`;
                 }
                 writeLog("cloud_spawn_agent", { requestId: id, status: subResult.status, agent: subResult.agentLabel, conversationId: input.conversationId });
+              }
+            } else if (call.name === "task_tree_start") {
+              // v3.60.0 任务树 Harness 化（设计案 s2 方向①）：AI 一次提交整棵计划树；超限截断如实回填，
+              // 树快照推面板（chat:event type=task-tree，全量重渲染不存差分态）；推进走 task_node_status
+              const objective = String(card.input?.objective || "").trim();
+              const nodes = Array.isArray(card.input?.nodes) ? card.input.nodes : [];
+              if (!objective || !nodes.length) {
+                output = "task_tree_start 参数不完整（objective 必填且 nodes 至少 1 个节点）。请直接按原计划继续执行，或补全参数重试。";
+                card.status = "completed"; card.result = "缺 objective/nodes，未建树";
+              } else {
+                const tree = taskTree.createTaskTree(objective, nodes);
+                if (!tree.nodeCount) {
+                  output = `task_tree_start 建树失败：全部节点无效（${tree.dropped.join("；") || "原因不明"}）。请修正节点（每个必须有 id 与 title）重试，或直接执行任务。`;
+                  card.status = "completed"; card.result = "节点全部无效";
+                } else {
+                  taskTreeStore(id, tree);
+                  taskTreeEmit(event.sender, id);
+                  card.status = "completed";
+                  card.result = `任务树已建立（${tree.nodeCount} 节点）`;
+                  const first = taskTree.nextRunnableNode(tree);
+                  const droppedNote = tree.dropped.length ? `；注意：${tree.dropped[0]}` : "";
+                  output = `任务树已建立：${tree.nodeCount} 个节点，目标「${objective}」${droppedNote}\n请按序推进：先对节点 ${first?.id || "?"}（${first?.title || ""}）调用 task_node_status nodeId=${first?.id || "?"} phase=start；每节点做完发 phase=verify-request 提交验收，等用户认可后再继续下一节点。`;
+                  writeLog("cloud_task_tree_start", { requestId: id, nodeCount: tree.nodeCount, dropped: tree.dropped.length });
+                }
+              }
+            } else if (call.name === "task_node_status") {
+              // v3.60.0 节点推进：start（policy=ask 先送批悬等——批准后才 executing，节点内 run_command
+              // 照旧走命令级审批闸，本闸只加闸不放行）；verify-request 悬等验收（认可/打回/超时自动认可）
+              const nodeId = String(card.input?.nodeId || "").trim();
+              const phase = String(card.input?.phase || "").trim();
+              const note = String(card.input?.note || "").trim();
+              const tree = taskTrees.get(id);
+              if (!tree) {
+                output = "task_node_status 无活跃任务树（本对话还没有 task_tree_start，或树已过期）。请先建树或直接执行任务。";
+                card.status = "completed"; card.result = "无活跃树";
+              } else if (!tree.byId.get(nodeId)) {
+                output = `task_node_status 节点不存在：${nodeId}。可用节点：${taskTree.flattenNodes(tree).map((n) => n.node.id).join("、") || "（树为空）"}。`;
+                card.status = "completed"; card.result = "nodeId 不存在";
+              } else if (phase === "start") {
+                const node = tree.byId.get(nodeId);
+                if (node.policy === "ask" && node.state === "planned") {
+                  node.pendingApproval = true; // 面板「待批准」旗标（非状态机态；resolve 即清）
+                  taskTreeEmit(event.sender, id); // 快照面板 → 高危节点「待批准」卡
+                  const decision = await taskTreeRegistry.wait(id, nodeId, "approve");
+                  node.pendingApproval = false;
+                  if (decision === taskTree.TASK_TREE_STOPPED || decision === taskTree.TASK_TREE_APPROVAL_TIMEOUT) {
+                    taskTree.transition(tree, nodeId, "reject", { reason: decision === taskTree.TASK_TREE_STOPPED ? "用户已停止" : "审批超时未获批准" });
+                    taskTreeEmit(event.sender, id);
+                    card.status = "failed"; card.result = "节点未获批准";
+                    output = "该节点未获用户批准（审批超时/已停止），任务树已停滞。请向用户说明情况或改用非高危方式完成目标；不得擅自改低 policy 绕过。";
+                  } else {
+                    const r = taskTree.transition(tree, nodeId, "start", {});
+                    taskTreeEmit(event.sender, id);
+                    output = r.ok ? `节点 ${nodeId} 已获用户批准并开始执行。完成后调用 task_node_status nodeId=${nodeId} phase=verify-request 提交验收（附自检结论 note）。` : `节点推进失败：${r.reason}`;
+                    card.status = "completed"; card.result = r.ok ? "已批准并开始" : "推进失败";
+                  }
+                } else {
+                  const r = taskTree.transition(tree, nodeId, "start", {});
+                  taskTreeEmit(event.sender, id);
+                  output = r.ok ? `节点 ${nodeId} 开始执行（第 ${node.attempts}/${node.retryBudget} 次尝试）。完成后调用 task_node_status nodeId=${nodeId} phase=verify-request 提交验收（附自检结论 note）。` : `节点推进失败：${r.reason}`;
+                  card.status = "completed"; card.result = r.ok ? "已开始" : "推进失败";
+                }
+              } else if (phase === "verify-request") {
+                if (!note) {
+                  output = "verify-request 必须附 note（一句话自检结论：做了什么、达到什么完成标准）。请补上重新提交。";
+                  card.status = "completed"; card.result = "缺 note";
+                } else {
+                  const r = taskTree.transition(tree, nodeId, "verify-request", { note });
+                  if (!r.ok) {
+                    taskTreeEmit(event.sender, id);
+                    output = `节点推进失败：${r.reason}`;
+                    card.status = "completed"; card.result = "推进失败";
+                  } else {
+                    taskTreeEmit(event.sender, id); // 面板进验收态：显示自检结论 + 认可/打回两键
+                    const decision = await taskTreeRegistry.wait(id, nodeId, "verify");
+                    if (decision === taskTree.TASK_TREE_STOPPED) {
+                      card.status = "completed"; card.result = "用户已停止";
+                      output = "用户已停止当前任务。";
+                      throw new Error("用户已停止当前任务");
+                    } else if (decision === taskTree.TASK_TREE_VERIFY_AUTO_APPROVED) {
+                      taskTree.transition(tree, nodeId, "verify-pass", { note: `${note}（验收超时自动认可）` });
+                      taskTreeEmit(event.sender, id);
+                      card.status = "completed"; card.result = "超时自动认可";
+                      const next = taskTree.nextRunnableNode(tree);
+                      output = next
+                        ? `节点 ${nodeId} 验收超时自动认可（用户可能离场）。继续下一节点 ${next.id}（${next.title}）：task_node_status nodeId=${next.id} phase=start。`
+                        : `节点 ${nodeId} 验收超时自动认可。整树所有节点已处理，请向用户汇总最终成果。`;
+                    } else if (decision === "accepted") {
+                      taskTree.transition(tree, nodeId, "verify-pass", { note });
+                      taskTreeEmit(event.sender, id);
+                      card.status = "completed"; card.result = "用户认可";
+                      const next = taskTree.nextRunnableNode(tree);
+                      output = next
+                        ? `节点 ${nodeId} 用户验收通过。继续下一节点 ${next.id}（${next.title}）：task_node_status nodeId=${next.id} phase=start。`
+                        : `节点 ${nodeId} 用户验收通过。整树所有节点已完成，请向用户汇总最终成果。`;
+                      writeLog("cloud_task_tree_verify", { requestId: id, nodeId, decision: "accepted" });
+                    } else {
+                      // 用户打回：transition(reject) 内收口 failed→预算内自动 retrying（打回=节点重建入重试）
+                      const rj = taskTree.transition(tree, nodeId, "reject", { reason: "用户验收打回" });
+                      taskTreeEmit(event.sender, id);
+                      card.status = "failed"; card.result = "用户打回";
+                      output = rj.autoRetry
+                        ? `节点 ${nodeId} 被用户打回，已自动重排（剩余预算 ${node.retryBudget ? node.retryBudget - node.attempts : 0} 次）。请按用户反馈修正，然后 task_node_status nodeId=${nodeId} phase=start 重做。`
+                        : `节点 ${nodeId} 被用户打回且重试预算已用尽（${node.attempts}/${node.retryBudget}），本次任务树停滞。请向用户如实说明，等待处置；不要擅自重建树绕过。`;
+                      writeLog("cloud_task_tree_verify", { requestId: id, nodeId, decision: "rejected" });
+                    }
+                  }
+                }
+              } else if (phase === "retry" || phase === "verify-pass" || phase === "verify-fail") {
+                const r = taskTree.transition(tree, nodeId, phase, { note });
+                taskTreeEmit(event.sender, id);
+                if (r.ok) {
+                  const next = taskTree.nextRunnableNode(tree);
+                  output = phase === "retry"
+                    ? `节点 ${nodeId} 已重排，请 task_node_status nodeId=${nodeId} phase=start 重做。`
+                    : `节点 ${nodeId} 状态已更新为 ${r.node.state}。${next ? `下一节点 ${next.id} 可开始：task_node_status nodeId=${next.id} phase=start。` : "整树节点已处理完，请向用户汇总。"}`;
+                  card.status = "completed"; card.result = r.node.state;
+                } else {
+                  output = `节点推进失败：${r.reason}`;
+                  card.status = "completed"; card.result = "推进失败";
+                }
+              } else {
+                output = `task_node_status phase 无效：${phase}（可用 start/verify-request/verify-pass/verify-fail/retry）。`;
+                card.status = "completed"; card.result = "phase 无效";
               }
             } else {
             try {
@@ -2645,6 +2806,8 @@ app.whenReady().then(async () => {
     const id = String(conversationId || "");
     writeLog("work_status_signal", statusSignalEntry({ requestId: `group-${id}`, direction: "main-received", signal: "group-stop", disposition: "accepted" }));
     // 紧急停止大红按钮：置停止旗（接力轮间断点）+ activeRequests 全员 cancel + 子 Agent 悬等收口
+    // v3.60.0：任务树验收/审批悬等同链收口（面板两键/待批准卡如实定格「已停止」）
+    try { taskTreeRegistry.cancelAll(id); } catch {}
     const stopped = stopGroupTurns(activeRequests, id, askUserRegistry);
     writeLog("group_stop_requested", { conversationId: id, stopped });
     return { stopped };
@@ -2702,6 +2865,8 @@ app.whenReady().then(async () => {
     try {
       // v3.24.0：停止请求同时打断 ask_user 选择题悬等（气泡卡片收口，工具循环如实回填「用户已停止」）
       try { askUserRegistry.cancelAll(id); } catch {}
+      // v3.60.0：任务树验收/审批悬等同链收口（registry resolve=STOPPED，工具循环如实回填）
+      try { taskTreeRegistry.cancelAll(id); } catch {}
       request.operation.cancel();
       writeLog("chat_cancel_requested", { requestId: id });
       return true;
