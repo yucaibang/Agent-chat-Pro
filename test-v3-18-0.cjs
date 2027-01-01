@@ -335,7 +335,8 @@ async function runSettingsTests() {
   });
 
   await test("D6. 未保存密码的槽发连接 → 明确提示而非静默失败", () => {
-    assert.ok(settingsSrc.includes("请先在连接设置中保存密码"), "getSshConnection 空槽密码提示语义");
+    // v3.57.0 调整②：全站「连接设置」→「配置设置」，随改名同步（提示语义不变）
+    assert.ok(settingsSrc.includes("请先在配置设置中保存密码"), "getSshConnection 空槽密码提示语义");
   });
 
   await test("D7. switchSshProfile：切到空槽物化为空 host + 切回槽 1 完整还原", () => {

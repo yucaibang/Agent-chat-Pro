@@ -277,6 +277,31 @@ function sendCloudChat(config, messages, callbacks = {}) {
     const safeResolve = (value) => { if (!settled) { settled = true; clearTimeout(responseTimer); resolve(value); } };
     const safeReject = (error) => { if (!settled) { settled = true; clearTimeout(responseTimer); reject(error); } };
 
+    // v3.57.0：流式状态声明前置到最前（responseTimer 回调引用 fullText，必须先态后钟）——
+    // 400 剥思考参数重发分支（在 200 分支声明之前执行）也引用同一组状态，若声明留在
+    // 200 分支内，400 路径会 ReferenceError（TDZ 真事故形态，21-x 静态防线正确报警）。
+    let fullText = "";
+    let fullReasoning = ""; // v3.24.0 思考过程流式暂存（显示用，不进上下文回填）
+    let lastUsage = null;
+    let buffer = "";
+    // v3.57.0 乱码根治：SSE 网络分包可能把 UTF-8 多字节字符（中文/emoji/特定词）劈半，
+    // chunk.toString() 会把半个字符转成 U+FFFD 替换符造成乱码；TextDecoder stream 模式
+    // 把不完整的多字节序列留在解码器内部跨 chunk 拼接，end 时 flush() 收残尾。
+    // let 化：400 剥思考参数重发时解码器必须换新（flush 后残尾状态不可复用）。
+    let decoder = new TextDecoder("utf-8");
+    let noThinkingRetried = false; // v3.57.0 400 降级重发封顶（仅一次，防循环）
+    let stopReason = "";
+    // v3.24.9 收尾标记追踪：收到 finish_reason / message_stop(stop_reason) / [DONE] 任一即为正常收尾。
+    // 断流判定与「莫名其妙的停止」修复（close/end 分支据此区分「服务商正常结束」与「中途断流」）。
+    let sawFinish = false;
+    const toolCallAccumulator = new Map(); // OpenAI：index → {id, name, arguments} 增量拼接
+    const anthropicToolBlocks = new Map(); // Anthropic：index → {id, name, json}
+    // v3.49.0 F3：连接超时可配（advanced.cloud.connectTimeoutSec，10~300 默认 120）
+    const connectTimeoutMs = (() => {
+      const n = Number(callbacks.advanced?.cloud?.connectTimeoutSec);
+      return Number.isFinite(n) && n >= 10 && n <= 300 ? n * 1000 : 120000;
+    })();
+
     // 响应级超时：收到数据后重置（v3.19.0 F3：空闲秒数可配 advanced.cloud.streamIdleTimeoutSec，60~1800 默认 300）
     const streamIdleTimeoutMs = (() => {
       const n = Number(callbacks.advanced?.cloud?.streamIdleTimeoutSec);
@@ -291,7 +316,9 @@ function sendCloudChat(config, messages, callbacks = {}) {
     }, streamIdleTimeoutMs);
     responseTimer.unref(); // 不阻止进程退出
 
-    req = client.request(requestOptions, (res) => {
+    // v3.57.0：响应 handler 抽出为具名函数——400 剥思考参数重发（fire）复用同一 handler
+    //（流式状态与 connectTimeoutMs 已在其上声明前置，400/200 分支共用同一组状态）
+    const handleResponse = (res) => {
       resRef = res;
 
       if (res.statusCode === 401) {
@@ -310,6 +337,23 @@ function sendCloudChat(config, messages, callbacks = {}) {
         let bodyText = "";
         res.on("data", (chunk) => { bodyText += chunk; });
         res.on("end", () => {
+          // v3.57.0 拉错挡不报错（用户令「用户拉错了还报错」根治兜底）：客户端 UI 挡位名对齐
+          // 各厂商时，注入挡位与服务商 API 真实支持的枚举存在收敛差——400 且请求体带思考
+          // 参数时，剥掉全部思考参数原样重发一次（等效按服务商默认挡），用户看到正常回答
+          // 而非报错。仅重发一次防循环；无思考参数的 400 照旧走人话翻译。
+          if (res.statusCode === 400 && !noThinkingRetried && stripThinkingFrom(body)) {
+            noThinkingRetried = true;
+            fullText = ""; fullReasoning = ""; lastUsage = null;
+            buffer = ""; stopReason = ""; sawFinish = false;
+            decoder = new TextDecoder("utf-8");
+            toolCallAccumulator.clear();
+            anthropicToolBlocks.clear();
+            if (callbacks.onLog) callbacks.onLog("cloud_chat_400_thinking_retried", { provider: config.provider, model: body.model });
+            if (callbacks.onStatus) callbacks.onStatus("connecting");
+            clearTimeout(responseTimer); // 旧响应的空闲计时器归零（新请求在 data 时重设）
+            fire();
+            return;
+          }
           // v3.15.3：常见状态码（402 余额不足/403/404/5xx...）翻译成人话，带服务商名，原始信息附后
           const error = new Error(translateHttpError(res.statusCode, bodyText, config.provider));
           error.code = "CLOUD_ERROR";
@@ -325,16 +369,8 @@ function sendCloudChat(config, messages, callbacks = {}) {
         return;
       }
 
-      let fullText = "";
-      let fullReasoning = ""; // v3.24.0 思考过程流式暂存（显示用，不进上下文回填）
-      let lastUsage = null;
-      let buffer = "";
-      let stopReason = "";
-      // v3.24.9 收尾标记追踪：收到 finish_reason / message_stop(stop_reason) / [DONE] 任一即为正常收尾。
-      // 断流判定与「莫名其妙的停止」修复（close/end 分支据此区分「服务商正常结束」与「中途断流」）。
-      let sawFinish = false;
-      const toolCallAccumulator = new Map(); // OpenAI：index → {id, name, arguments} 增量拼接
-      const anthropicToolBlocks = new Map(); // Anthropic：index → {id, name, json}
+      // v3.57.0：流式状态（fullText/buffer/decoder/toolCallAccumulator/...）已声明前置到
+      // handleResponse 之前——400 剥思考参数重发分支在其 200 分支声明之前执行，必须共用。
 
       res.on("data", (chunk) => {
         // 取消后忽略后续数据
@@ -352,7 +388,7 @@ function sendCloudChat(config, messages, callbacks = {}) {
         }, streamIdleTimeoutMs);
         responseTimer.unref();
 
-        buffer += chunk.toString();
+        buffer += decoder.decode(chunk, { stream: true });
         const lines = buffer.split("\n");
         buffer = lines.pop() || "";
 
@@ -435,6 +471,8 @@ function sendCloudChat(config, messages, callbacks = {}) {
           return;
         }
 
+        // v3.57.0：flush 解码器残尾（多字节字符末尾半个可能还压在解码器里）
+        buffer += decoder.decode();
         // 处理剩余 buffer
         if (buffer.trim()) {
           const trimmed = buffer.trim();
@@ -524,26 +562,26 @@ function sendCloudChat(config, messages, callbacks = {}) {
           }
         }
       });
-    });
+    };
 
-    req.on("error", (error) => {
-      const friendly = friendlyError(error);
-      safeReject(friendly);
-    });
-
-    req.on("timeout", () => {
-      req.destroy();
-      safeReject(new Error("云端 AI 连接超时，请检查网络或更换 API 地址。"));
-    });
-
-    // v3.19.0 F3：连接超时可配（advanced.cloud.connectTimeoutSec，10~300 默认 120）
-    const connectTimeoutMs = (() => {
-      const n = Number(callbacks.advanced?.cloud?.connectTimeoutSec);
-      return Number.isFinite(n) && n >= 10 && n <= 300 ? n * 1000 : 120000;
-    })();
-    req.setTimeout(connectTimeoutMs);
-    req.write(JSON.stringify(body));
-    req.end();
+    // v3.57.0 请求发起收敛：fire() 复用——首次发与 400 剥思考参数自动重发同走此出口
+    //（定义在 handleResponse 之后：handleResponse 的 400 分支引用 fire 属「先注册后声明
+    // 的合法形态」，但状态声明已全部前置，21-x 静态防线命中面已归零）
+    const fire = () => {
+      req = client.request(requestOptions, handleResponse);
+      req.on("error", (error) => {
+        const friendly = friendlyError(error);
+        safeReject(friendly);
+      });
+      req.on("timeout", () => {
+        req.destroy();
+        safeReject(new Error("云端 AI 连接超时，请检查网络或更换 API 地址。"));
+      });
+      req.setTimeout(connectTimeoutMs);
+      req.write(JSON.stringify(body));
+      req.end();
+    };
+    fire();
   });
 
   promise.cancel = () => {
@@ -587,6 +625,20 @@ const HTTP_ERROR_HINTS = {
   503: "{provider} 服务繁忙或维护中（HTTP 503），请稍后重试。",
   504: "{provider} 网关超时（HTTP 504），请稍后重试。"
 };
+
+/**
+ * v3.57.0（400 自动降级兜底）：剥请求体思考参数——reasoning_effort（effort 族）、
+ * thinking（type 开关族/Anthropic budget 族）、enable_thinking（布尔族）、thinking_budget（数字族）。
+ * @returns {boolean} 是否剥到了思考参数（无思考参数的 400 不触发重发，照旧人话翻译）
+ */
+function stripThinkingFrom(body) {
+  if (!body || typeof body !== "object") return false;
+  let stripped = false;
+  for (const key of ["reasoning_effort", "thinking", "enable_thinking", "thinking_budget"]) {
+    if (key in body) { delete body[key]; stripped = true; }
+  }
+  return stripped;
+}
 
 /**
  * 把非 200 响应翻译成用户能看懂的提示（v3.15.3）
@@ -698,4 +750,4 @@ function isTruncatedStopReason(stopReason) {
   return s === "max_tokens" || s === "length" || s === "maxoutputtokens" || s === "token_limit" || s === "max_tokens_reached";
 }
 
-module.exports = { sendCloudChat, buildMessages, verifyCloudConnection, friendlyError, testProxyConnectivity, buildChatBody, buildAnthropicBody, translateHttpError, accumulateUsage, isTruncatedStopReason };
+module.exports = { sendCloudChat, buildMessages, verifyCloudConnection, friendlyError, testProxyConnectivity, buildChatBody, buildAnthropicBody, translateHttpError, accumulateUsage, isTruncatedStopReason, stripThinkingFrom };

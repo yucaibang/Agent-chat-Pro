@@ -251,11 +251,14 @@ async function runAnchorTests() {
 
 async function runVersionTests() {
   console.log("\n── D. 版本自洽 ──");
-  await test("D1. package.json = 3.56.1 且 README badge 自洽", () => {
+  await test("D1. package.json ≥3.56.1 且 README badge 自洽", () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
-    assert.strictEqual(pkg.version, "3.56.1", "package.json 应升到 3.56.1");
+    // v3.57.0 起 ≥ 门（向后兼容）：后续轮 bump 不再破此锚（54-3 同款手法）
+    const parts = String(pkg.version).split(".").map(Number);
+    const semverGe = (v, b) => v[0] > b[0] || (v[0] === b[0] && (v[1] > b[1] || (v[1] === b[1] && v[2] >= b[2])));
+    assert.ok(semverGe(parts, [3, 56, 1]), `package.json 应 ≥3.56.1（现 ${pkg.version}）`);
     const readme = read("README.md");
-    assert.strictEqual((readme.match(/badge\/version-([\d.]+)-blue\.svg/) || [])[1], "3.56.1", "README 版本 badge 自洽");
+    assert.strictEqual((readme.match(/badge\/version-([\d.]+)-blue\.svg/) || [])[1], pkg.version, "README 版本 badge 自洽");
     const testFiles = fs.readdirSync(ROOT).filter((f) => /^test-.*\.cjs$/.test(f)).length;
     assert.ok(readme.includes(`tests-${testFiles}%20files%20green`), `README 测试数 badge = ${testFiles} 件（含本件）`);
   });

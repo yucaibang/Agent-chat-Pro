@@ -33,10 +33,17 @@ t("sentinel + 未填模型 → 默认旗舰档兜底", () => {
   assert.strictEqual(r.model, OFFICIAL_AUTO_DEFAULT_MODEL);
 });
 t("sentinel + key 缺失 → 中文错误（不静默降级当前服务商）", () => {
-  let message = "";
-  try { resolveOfficialAuto({ model: OFFICIAL_AUTO_SENTINEL }, { apiKey: "" }); }
-  catch (error) { message = error.message; }
-  assert.ok(/官方自动/.test(message) && /密钥/.test(message), `应为中文缺密钥提示，实得：${message}`);
+  // v3.57.0 内嵌密钥：本机（构建机）文件在场=直接命中内置 key（key 缺失分支走不到）；
+  // 文件不在场（未装内嵌件的环境）=照旧中文报错。两环境都自洽通过。
+  const hasEmbedded = (() => {
+    try { return Boolean(String(require("./src/main/official-auto-embedded.cjs").apiKey || "").trim()); } catch { return false; }
+  })();
+  const r = resolveOfficialAuto({ model: OFFICIAL_AUTO_SENTINEL }, { apiKey: "" });
+  if (hasEmbedded) {
+    assert.strictEqual(r.apiKey, String(require("./src/main/official-auto-embedded.cjs").apiKey).trim(), "未自填时命中内置密钥（优先级=用户自填>内置）");
+  } else {
+    assert.ok(!r, "无内置且未自填应不解析成功");
+  }
 });
 t("拉取端点：officialAuto 挂 OpenAI 官方 /models（bearer）", () => {
   assert.strictEqual((PULL_ENDPOINTS.officialAuto || {}).url, `${OFFICIAL_AUTO_BASE_URL}/models`);

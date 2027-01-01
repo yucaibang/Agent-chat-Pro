@@ -168,6 +168,23 @@ function toolDefinitions(allowCommand, desktopControlEnabled = false) {
       }
     },
     {
+      // v3.57.0 AI 改对话名（用户令「任何模式下AI可编辑当前对话的名称“任何时候”」）：
+      // 云端单聊=主 Agent 改当前对话；群聊=成员改当前群对话（对话元数据工具，与工作目录/沙箱
+      // 无关，executeToolCall 公共区分派）。SSH/本机=Claude CLI 黑盒直连，无工具注入，物理边界
+      type: "function",
+      function: {
+        name: "rename_conversation",
+        description: "把当前对话改名为更贴切的标题（基于对话已确认的主线内容）。用户明确要求改对话名时必须使用；也可以在对话主线明朗后主动使用以整理命名。标题一句话，不加句号、引号或日期前后缀。",
+        parameters: {
+          type: "object",
+          properties: {
+            title: { type: "string", description: "新的对话标题（一句话，≤80 字）" }
+          },
+          required: ["title"]
+        }
+      }
+    },
+    {
       // v3.35.6 子 Agent 包工头（模块四）：把子任务派给 Agent 池内的云端成员执行，
       // 结果经 tool 消息回填继续；白名单/熔断/换脑/层级锁死在主进程 executeSubAgent 收口
       type: "function",
@@ -1263,6 +1280,16 @@ async function executeToolCall(call, context) {
       context?.onLog?.("cloud_tool_denied", { name, command: String(args?.command || "").slice(0, 200) });
       return denyText;
     }
+  }
+
+  // ── v3.57.0 对话元数据工具（与工作目录/沙箱无关——公共区分派，单聊/群聊/沙箱形态均可达） ──
+  if (name === "rename_conversation") {
+    if (!context?.renameConversation) throw new Error("该环境未注入改名能力（SSH/本机 CLI 直连不支持 AI 改名，请在历史面板手动改）。");
+    if (!context?.conversationId) throw new Error("当前上下文没有绑定对话，无法改名。");
+    const title = String(args?.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
+    if (!title) throw new Error("新的对话名称不能为空。");
+    const renamed = context.renameConversation(context.conversationId, title);
+    return JSON.stringify({ ok: true, title: renamed?.title || title });
   }
 
   // ── v3.22.0 沙箱分支：NAS Docker exec 通道（main.cjs 注入 sandboxExecutor） ──

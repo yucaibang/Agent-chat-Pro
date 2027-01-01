@@ -558,8 +558,10 @@ async function runSourceTests() {
       const profile = tl.resolveThinkingProfile("unknown", model);
       counts[model] = profile && profile.levels ? profile.levels.length : 0;
     }
-    assert.strictEqual(counts["glm-5.0"], 7, "glm5 七档（动态适配最大实锤）");
-    assert.strictEqual(counts["deepseek-v4-pro"], 4, "deepseek 四档");
+    // v3.57.0 挡位对齐 10 张厂商图：glm-5 系命中按图精确表三挡（旧一锅端七挡）、
+    // deepseek-v4 命中五挡精确表（旧家族四挡）
+    assert.strictEqual(counts["glm-5.0"], 3, "glm5 三挡（低/高/最高，按图精确表）");
+    assert.strictEqual(counts["deepseek-v4-pro"], 5, "deepseek v4 五挡（低/中/高/极高/最高）");
     assert.strictEqual(counts["kimi-k3"], 2, "kimi 两档");
     assert.strictEqual(counts["claude-sonnet-5-5"], 4, "anthropic 预算四档");
     for (const k of Object.keys(counts)) {

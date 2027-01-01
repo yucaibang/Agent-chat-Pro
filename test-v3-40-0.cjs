@@ -333,7 +333,8 @@ async function runOnboardingTests() {
     assert.ok(rendererSrc.includes('const ONBOARDING_KEY = "acp-onboarding-v1"'), "存储键名");
     assert.ok(/localStorage\.getItem\(ONBOARDING_KEY\)/.test(rendererSrc) && /localStorage\.setItem\(ONBOARDING_KEY, "done"\)/.test(rendererSrc), "done 标记读与写");
     assert.ok(rendererSrc.includes("function openOnboarding(force = false)"), "force 入口（关于页重开）");
-    assert.ok(/!document\.querySelector\("#settings-dialog"\)\?\.open\) openOnboarding\(\)/.test(rendererSrc), "必填检查已开设置中心时不叠弹");
+    // v3.57.0 协议先行：防叠弹形态升级为启动链整体短路（设置中心开着→本轮协议/向导全部不弹）
+    assert.ok(/document\.querySelector\("#settings-dialog"\)\?\.open\) return;/.test(rendererSrc), "必填检查已开设置中心时不叠弹（v3.57.0 整链短路形态）");
     assert.ok(rendererSrc.includes("switchSettingsTab(\"connection\")"), "向导完成直达连接页");
   });
 

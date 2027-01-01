@@ -58,6 +58,7 @@ const {
   agentSessionFor,
   setConversationWorkgroup,
   setConversationPinned,
+  setConversationArchived, // v3.57.0 对话级归档
   saveConversationSession,
   saveAssistantDraft,
   flushNowSync, // v3.47.0 Bug③：退出兜底同步落盘（未响应/强杀前的最后状态必须写下去）
@@ -735,7 +736,7 @@ app.whenReady().then(async () => {
         reason: info.reason || "",
       };
     } catch (error) {
-      return { ok: false, supported: false, hasKey: false, maxSeconds: 60, reason: `读取连接设置失败：${error?.message || error}` };
+      return { ok: false, supported: false, hasKey: false, maxSeconds: 60, reason: `读取配置设置失败：${error?.message || error}` };
     }
   });
   ipcMain.handle("voice:transcribe", async (_event, payload = {}) => {
@@ -743,7 +744,7 @@ app.whenReady().then(async () => {
     try {
       config = getCloudAiConfig();
     } catch (error) {
-      const result = { ok: false, reason: `读取连接设置失败：${error?.message || error}` };
+      const result = { ok: false, reason: `读取配置设置失败：${error?.message || error}` };
       writeLog("voice_transcribe_failed", { reason: result.reason });
       return result;
     }
@@ -1072,7 +1073,7 @@ app.whenReady().then(async () => {
     ];
     const builtin = [
       { key: "claude", detail: "内置 agent-sdk-bridge / direct-cli 双链，无需额外安装" },
-      { key: "atomcode", detail: "通过 NAS 侧 atomcode daemon 调用（连接设置里已配置），无需远端 CLI" }
+      { key: "atomcode", detail: "通过 NAS 侧 atomcode daemon 调用（配置设置里已配置），无需远端 CLI" }
     ];
     const results = [];
     if (!requested || remote.some((item) => item.key === requested)) {
@@ -1385,6 +1386,8 @@ app.whenReady().then(async () => {
   ipcMain.handle("conversations:clear-session", (_event, id) => clearConversationSession(id));
   ipcMain.handle("conversations:rename", (_event, id, title) => renameConversation(id, title));
   ipcMain.handle("conversations:set-pinned", (_event, id, pinned) => setConversationPinned(id, pinned));
+  // v3.57.0 对话级归档（设置/取消归档只影响列表呈现，消息档案不动）
+  ipcMain.handle("conversations:set-archived", (_event, id, archived) => setConversationArchived(id, archived));
   // v3.15.5 修复2：删除单条及下方所有落库消息（右键菜单「删除此条及下方所有消息」同步删除）
   ipcMain.handle("conversations:truncate", (_event, id, anchor) => {
     const result = truncateConversationMessages(id, anchor || {});
@@ -1398,7 +1401,7 @@ app.whenReady().then(async () => {
     const config = getConnection();
     const mode = String(config.connectionMode || "");
     if (!config.workingDirectory) {
-      throw new Error(mode === "ssh" ? "SSH 工作目录未配置，请先在连接设置里填写，开发面板才能读写该机器的文件。" : "工作目录未配置，请先在连接设置里填写，开发面板才能读写文件。");
+      throw new Error(mode === "ssh" ? "SSH 工作目录未配置，请先在配置设置里填写，开发面板才能读写该机器的文件。" : "工作目录未配置，请先在配置设置里填写，开发面板才能读写文件。");
     }
     return { config, mode };
   };
@@ -1611,14 +1614,14 @@ app.whenReady().then(async () => {
       const cloudConfig = getCloudAiConfig();
       // v3.55.0 自查修复①（官方自动独立可用性）：密钥闸三态——sentinel（官方自动）先覆写通道再闸：
       // officialAuto 密钥缺失由 resolveOfficialAuto 抛官方自动专属中文错。旧版闸在覆写之前，
-      // 只配官方自动密钥（无任何厂商密钥）的用户被「请先在连接设置中填写云端 AI 密钥。」误导拦截，
+      // 只配官方自动密钥（无任何厂商密钥）的用户被「请先在配置设置中填写云端 AI 密钥。」误导拦截，
       // 官方自动永远开不了张；非 sentinel 保持原厂商密钥闸不变。
       let sendCloudConfig = cloudConfig;
       const isOfficialAuto = String(cloudConfig.model || "") === OFFICIAL_AUTO_SENTINEL;
       if (isOfficialAuto) {
         sendCloudConfig = { ...cloudConfig, ...resolveOfficialAuto(cloudConfig, cloudConfig.officialAuto) };
       } else if (!cloudConfig.apiKey) {
-        throw new Error("请先在连接设置中填写云端 AI 密钥。");
+        throw new Error("请先在配置设置中填写云端 AI 密钥。");
       }
       const conversation = getConversation(input.conversationId);
       const modeConfig = input.workModeId ? await (async () => { try { return await getMode(input.workModeId); } catch { return null; } })() : null;
@@ -1922,7 +1925,10 @@ app.whenReady().then(async () => {
                 knowledgeSearch: { run: (toolArgs) => knowledgeToolRun(toolArgs) },
                 desktopExecutor: { run: (toolArgs) => desktopToolRun(toolArgs) },
                 // v3.54.0：run_command 审批闸（高危审批/按需审批执行层，决策矩阵见 cloudApprovalGate）
-                approvalGate: cloudApprovalGate
+                approvalGate: cloudApprovalGate,
+                // v3.57.0：AI 改对话名（rename_conversation）——当前对话 id 与改名执行器随行
+                conversationId: input.conversationId,
+                renameConversation: (id, title) => renameConversation(id, title)
               });
               card.status = "completed";
               card.result = String(output).slice(0, 400);
@@ -2336,7 +2342,7 @@ app.whenReady().then(async () => {
     if (String(cloudConfig.model || "") === OFFICIAL_AUTO_SENTINEL) {
       sendCloudConfig = { ...cloudConfig, ...resolveOfficialAuto(cloudConfig, cloudConfig.officialAuto) };
     } else if (!cloudConfig.apiKey) {
-      throw new Error("请先在连接设置中填写云端 AI 密钥。");
+      throw new Error("请先在配置设置中填写云端 AI 密钥。");
     }
     const compactId = randomUUID();
     const preTokens = estimateTokens(history.map((msg) => msg.text).join("\n"));
@@ -2484,7 +2490,7 @@ app.whenReady().then(async () => {
   const cloudEnvironmentNote = () => {
     const platformName = process.platform === "win32" ? "Windows" : process.platform === "darwin" ? "macOS" : "Linux";
     const workdir = validatedLocalWorkdir(getCloudAiConfig().workingDirectory) || "";
-    return `【本机运行环境（真实参数，直接可用）】操作系统：${platformName}（内核版本 ${os.release()}，架构 ${process.arch}）；你的工具（读文件/写文件/列目录${getCloudAiConfig().runCommandEnabled ? "/执行命令" : ""}/网络抓取）都是在这台 ${platformName} 机器上直接执行。工作目录：${workdir || "未配置（用户在连接设置配好云端工作目录后，文件与命令类工具才可用）"}。规则：能动手就动手，不要再说「不知道你电脑是什么系统」——以上就是真实系统参数。`;
+    return `【本机运行环境（真实参数，直接可用）】操作系统：${platformName}（内核版本 ${os.release()}，架构 ${process.arch}）；你的工具（读文件/写文件/列目录${getCloudAiConfig().runCommandEnabled ? "/执行命令" : ""}/网络抓取）都是在这台 ${platformName} 机器上直接执行。工作目录：${workdir || "未配置（用户在配置设置配好云端工作目录后，文件与命令类工具才可用）"}。规则：能动手就动手，不要再说「不知道你电脑是什么系统」——以上就是真实系统参数。`;
   };
   // v3.42.0 修复②：沙箱版环境段——群成员工具实际执行位置从「用户本机」变为「NAS Docker 沙箱容器」，
   // 环境描述必须如实换位（原形态沙箱开=工具禁用无此分支；修复后成员要知道自己在容器里干活、工作目录是
@@ -2523,11 +2529,13 @@ app.whenReady().then(async () => {
     saveAgentSession,
     getAtomcodeToken,
     askUserRegistry,
-    // ── v3.37.0 群成员「各自干活」：工具执行组注入（跟随连接设置的全局工具开关；环境信息随行）──
+    // ── v3.37.0 群成员「各自干活」：工具执行组注入（跟随配置设置的全局工具开关；环境信息随行）──
     executeToolCall,
     toolDefinitions,
     // v3.54.0：群聊 run_command 审批闸与单聊同源（决策矩阵见 cloudApprovalGate）
     approvalGate: cloudApprovalGate,
+    // v3.57.0：AI 改对话名（rename_conversation）——群成员可改当前群对话
+    renameConversation: (id, title) => renameConversation(id, title),
     groupTools: () => {
       const cloudConfig = getCloudAiConfig();
       const toolsEnabled = Boolean(cloudConfig.toolsEnabled);

@@ -182,7 +182,9 @@ check("package.json：version ≥3.54.3（v3.54.4 起向后兼容）", () => {
 check("README：徽章随当前版本动态同步（v3.54.4 起 badge 动态锚）", () => {
   const readme = read("README.md");
   assert.ok(readme.includes(`version-${pkg.version}-blue`), `README 版本徽章应=${pkg.version}`);
-  assert.ok(readme.includes("tests-89%20files%20green"), "README 徽章 89 件应更新（v3.56.1 test-v3-56-1 +1）");
+  // v3.57.0 起动态数锚：测试文件数以仓库实况为准（^test-*.cjs 全量含 EXTRA 专项），新加测试不再漂移
+  const testFileCount = fs.readdirSync(__dirname).filter((f) => /^test-.*\.cjs$/.test(f)).length;
+  assert.ok(readme.includes(`tests-${testFileCount}%20files%20green`), `README 测试徽章=${testFileCount} 件应更新`);
 });
 
 // 收尾

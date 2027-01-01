@@ -54,7 +54,7 @@
           <div class="menu-group">
             <button type="button" class="menu-trigger">设置</button>
             <div class="menu-dropdown">
-              <button type="button" data-app-action="settings">连接设置</button>
+              <button type="button" data-app-action="settings">配置设置</button>
               <button type="button" data-app-action="appearance">外观设置</button>
               <button type="button" data-app-action="archive">打开会话存档</button>
               <button type="button" data-app-action="diagnostics">打开诊断日志</button>
@@ -116,9 +116,9 @@
         <span id="network-mode-label">内网直连</span>
         <span id="network-latency-label"></span>
       </div>
-      <!-- v3.49.0：小字提醒上挪（原在「连接设置」按钮下方，用户令上移留出底部更新提醒条空间） -->
+      <!-- v3.49.0：小字提醒上挪（原在「配置设置」按钮下方，用户令上移留出底部更新提醒条空间） -->
       <p id="security-note" class="security-note">密码仅保存在这台 Windows 电脑的系统加密存储中。</p>
-      <button id="show-settings" class="plain-button">连接设置</button>
+      <button id="show-settings" class="plain-button">配置设置</button>
       <button id="update-toast" type="button" class="update-toast" hidden title="查看并安装新版本"></button>
     </aside>
 
@@ -322,7 +322,7 @@
     <dialog id="settings-dialog">
       <div class="settings-layout">
         <aside class="settings-nav">
-          <button type="button" class="settings-nav-item active" data-settings-tab="connection">🔗 连接设置</button>
+          <button type="button" class="settings-nav-item active" data-settings-tab="connection">🔗 配置设置</button>
           <button type="button" class="settings-nav-item" data-settings-tab="plugins"><svg class="lini" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.2" y="9.2" width="5" height="4.4" rx="1.1"/><rect x="8.8" y="9.2" width="5" height="4.4" rx="1.1"/><rect x="5.5" y="2.4" width="5" height="4.4" rx="1.1"/></svg> 插件</button>
           <button type="button" class="settings-nav-item" data-settings-tab="models">🧠 模型</button>
           <button type="button" class="settings-nav-item" data-settings-tab="device">🖥️ 设备联动</button>
@@ -335,7 +335,7 @@
           <section class="settings-panel active" data-settings-panel="connection">
       <form id="settings-form" autocomplete="off">
         <div class="dialog-heading">
-          <div><h2>连接设置</h2><p id="settings-description">选择在本机运行，或通过 SSH 使用 NAS。</p></div>
+          <div><h2>配置设置</h2><p id="settings-description">选择在本机运行，或通过 SSH 使用 NAS。</p></div>
         </div>
         <label>Agent 运行位置
           <input type="hidden" name="connectionMode" id="connection-mode" value="ssh" />
@@ -389,7 +389,7 @@
               <input id="cloud-official-key" type="password" placeholder="官方自动专属密钥；留空不修改" autocomplete="new-password" />
               <button type="button" id="toggle-cloud-official-key" class="password-toggle">显示</button>
             </div>
-            <span class="field-hint">在下方任意模型下拉选「官方自动」即走 OpenAI 官方旗舰通道。密钥独立加密存储，不与各服务商密钥共用。</span>
+            <span class="field-hint">在下方任意模型下拉选「官方自动」即走 OpenAI 官方旗舰通道。密钥独立加密存储，不与各服务商密钥共用。留空未填时自动使用软件内置密钥（v3.57.0 起开箱即用；填入自己的密钥则以你的为准）。</span>
           </label>
           <label>官方自动模型 ID
             <input id="cloud-official-model" placeholder="默认 gpt-5.4-mini（可填任意官方旗舰，如 gpt-5.4-pro）" />
@@ -1012,6 +1012,25 @@
     </dialog>
 
     <!-- ── v3.40.0 新手向导（三段分流：老用户/专业人士直达全功能，普通用户进三步引导） ── -->
+    <!-- ── v3.57.0 AI 服务免责协议（内嵌官方自动密钥的合规面；独立确认记录，全量用户只弹一次）── -->
+    <dialog id="ai-agreement-dialog">
+      <div class="dialog-heading"><div><h2>使用前请先了解：AI 服务说明</h2><p>同意后即可开始使用</p></div></div>
+      <section class="onboarding-step" style="max-height:min(52vh,520px);overflow-y:auto">
+        <ol class="ai-agreement-list">
+          <li><strong>AI 服务由第三方大模型服务商提供</strong>（如 OpenAI、智谱、DeepSeek、阿里云等）。你发送的消息与附件文本会传输至相应服务商进行推理处理；选择 SSH / 本机模式时，AI 由你所配置的 CLI 引擎提供服务，条款以对应引擎为准。</li>
+          <li><strong>AI 生成内容仅供参考</strong>，可能存在事实错误或遗漏。涉及医疗、法律、金融等专业决策时，请自行核实后使用。</li>
+          <li><strong>你对输入与输出的使用负责</strong>。请遵守法律法规，不利用 AI 从事违法活动，不投喂不属于你的受保护内容。</li>
+          <li><strong>API 密钥由你自行管理</strong>（设置页独立加密存储）。官方提供内置密钥版本时不填密钥即可用——<strong>内置密钥为共享资源</strong>：请勿刷量滥用、勿投喂敏感或隐私数据；内置密钥的用量与账单风险由软件方承担管理责任。</li>
+          <li><strong>数据存放位置</strong>：你的聊天记录默认保存在本机（或你指定的存储目录），软件不会自动上传聊天记录。</li>
+        </ol>
+        <p style="color:var(--text-muted);font-size:12px">点击「同意并继续」表示你已阅读并同意以上说明。</p>
+      </section>
+      <div class="device-control-actions onboarding-choices" style="justify-content:center">
+        <button type="button" class="primary" id="ai-agreement-agree">✅ 同意并继续</button>
+        <button type="button" class="secondary" id="ai-agreement-decline">不同意，先休息</button>
+      </div>
+    </dialog>
+
     <dialog id="onboarding-dialog">
       <div class="dialog-heading"><div><h2>欢迎使用 Agent Chat Pro</h2><p>先花 30 秒告诉我们您的使用方式</p></div></div>
 
@@ -1034,7 +1053,7 @@
       <section id="onboarding-step-guide" class="onboarding-step" hidden>
         <p class="onboarding-question">您准备主要使用哪种 AI？</p>
         <div class="device-control-actions onboarding-choices">
-          <button type="button" class="secondary" data-onboarding-mode="cloud">☁️ 云端 AI（填个密钥就能聊）</button>
+          <button type="button" class="secondary" data-onboarding-mode="cloud">☁️ 云端 AI（内置密钥版开箱即聊，也可填自己的密钥）</button>
           <button type="button" class="secondary" data-onboarding-mode="local">💻 本机 AI（本机装过 Claude Code / AtomCode 等 CLI）</button>
           <button type="button" class="secondary" data-onboarding-mode="ssh">🖥 SSH 远程（连 NAS / 服务器上的 Claude Code）</button>
         </div>

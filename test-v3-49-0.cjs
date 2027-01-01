@@ -66,10 +66,11 @@ async function runEcoTests() {
     assert.strictEqual(levels.ecoChoiceFor(null), "", "null 安全");
   });
 
-  await test("A3 云端开关系 eco→off=关思考注入（GLM-5 / DeepSeek 真跑）", () => {
+  await test("A3 云端开关系 eco→关/最低挡注入（GLM-5 / DeepSeek 真跑）", () => {
+    // v3.57.0：GLM-5 系按图三挡（低/高/最高）无 off 挡→eco 收敛最低挡浅思考
     const body = { model: "glm-5", messages: [] };
     assert.strictEqual(levels.applyOpenAiThinking(body, { provider: "zhipu", model: "glm-5", choice: "eco" }), true, "GLM-5 eco 映射注入");
-    assert.deepStrictEqual(body.thinking, { type: "disabled" }, "GLM-5 eco=thinking.type=disabled");
+    assert.strictEqual(body.reasoning_effort, "low", "GLM-5 eco=最低挡浅思考（真实省）");
     const body2 = { model: "deepseek-chat", messages: [] };
     assert.strictEqual(levels.applyOpenAiThinking(body2, { provider: "deepseek", model: "deepseek-chat", choice: "eco" }), true, "DeepSeek eco 映射注入");
     assert.deepStrictEqual(body2.thinking, { type: "disabled" }, "DeepSeek eco=thinking.type=disabled");

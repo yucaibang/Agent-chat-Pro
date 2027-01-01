@@ -60,19 +60,20 @@ const test = async (label, fn) => {
 };
 
 (async () => {
-  console.log("── ①工具面三态快照（13/14/15）──");
-  await test("基础 13 件含 knowledge_search 且不含 desktop_control/run_command", () => {
+  console.log("── ①工具面三态快照（14/15/16，v3.57.0 rename_conversation 入基础面）──");
+  await test("基础 14 件含 knowledge_search/rename_conversation 且不含 desktop_control/run_command", () => {
     const tools = cloudTools.toolDefinitions(false, false);
     const names = tools.map((t) => t.function.name);
-    assert.strictEqual(tools.length, 13, `基础=13，实 ${tools.length}`);
+    assert.strictEqual(tools.length, 14, `基础=14，实 ${tools.length}`);
     assert.strictEqual(names.includes("knowledge_search"), true, "knowledge_search 必在基础面（只读与命令开关无关）");
+    assert.strictEqual(names.includes("rename_conversation"), true, "v3.57.0 rename_conversation 在基础面（纯对话元数据，无安全开关耦合）");
     assert.strictEqual(names.includes("desktop_control"), false, "默认不注册桌面控制");
     assert.strictEqual(names.includes("run_command"), false);
   });
-  await test("开命令 14 件 / 开命令+桌面 15 件含 desktop_control", () => {
-    assert.strictEqual(cloudTools.toolDefinitions(true, false).length, 14);
+  await test("开命令 15 件 / 开命令+桌面 16 件含 desktop_control", () => {
+    assert.strictEqual(cloudTools.toolDefinitions(true, false).length, 15);
     const names = cloudTools.toolDefinitions(true, true).map((t) => t.function.name);
-    assert.strictEqual(names.length, 15);
+    assert.strictEqual(names.length, 16);
     assert.strictEqual(names.includes("desktop_control"), true);
   });
   await test("knowledge_search 定义带 query 必填/k 上限 20 说明", () => {

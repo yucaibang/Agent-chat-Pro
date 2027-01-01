@@ -260,7 +260,8 @@ async function runMainTests() {
     const zone = mainSrc.slice(mainSrc.indexOf("const executeCloudCompact = async"), mainSrc.indexOf("  /**\n   * 执行压缩：独立一次 CLI 调用"));
     assert.ok(zone.includes('if (history.length < MIN_HISTORY_FOR_COMPACT) throw new Error("对话还很短，不需要压缩。");'), "太短不压");
     assert.ok(zone.includes('throw new Error("请先新建一个对话。");') || mainSrc.includes('throw new Error("请先新建一个对话。");'), "无对话 id 报错");
-    assert.ok(zone.includes("请先在连接设置中填写云端 AI 密钥。"), "密钥缺失报错");
+    // v3.57.0 调整②：全站「连接设置」→「配置设置」
+    assert.ok(zone.includes("请先在配置设置中填写云端 AI 密钥。"), "密钥缺失报错");
     assert.ok(zone.includes('String(cloudConfig.model || "") === OFFICIAL_AUTO_SENTINEL'), "sentinel 判别在闸前（官方自动同源覆写）");
     assert.ok(zone.includes("{ ...cloudConfig, ...resolveOfficialAuto(cloudConfig, cloudConfig.officialAuto) }"), "覆写形态与 chat:send 同源");
   });
@@ -369,12 +370,16 @@ async function runRendererTests() {
 
 async function runVersionTests() {
   console.log("\n── D. 版本自洽 ──");
-  await test("D1. package.json = 3.56.1 且 README badge 自洽", () => {
+  await test("D1. package.json ≥3.56.1 且 README badge 动态自洽", () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
-    assert.strictEqual(pkg.version, "3.56.1", "package.json 应为 3.56.1（v3.56.1 自查修复轮 bump，守门在 test-v3-56-1）");
+    // v3.57.0 起 ≥ 门（向后兼容）：后续轮 bump 不再破此锚（54-3 同款手法）
+    const parts = String(pkg.version).split(".").map(Number);
+    const semverGe = (v, b) => v[0] > b[0] || (v[0] === b[0] && (v[1] > b[1] || (v[1] === b[1] && v[2] >= b[2])));
+    assert.ok(semverGe(parts, [3, 56, 1]), `package.json 应 ≥3.56.1（现 ${pkg.version}）`);
     const readme = read("README.md");
-    assert.strictEqual((readme.match(/badge\/version-([\d.]+)-blue\.svg/) || [])[1], "3.56.1", "README 版本 badge 自洽");
-    assert.ok(readme.includes("tests-89%20files%20green"), "README 测试数 badge = 89 件（含 test-v3-56-1）");
+    assert.strictEqual((readme.match(/badge\/version-([\d.]+)-blue\.svg/) || [])[1], pkg.version, "README 版本 badge 自洽");
+    const testFiles = fs.readdirSync(ROOT).filter((f) => /^test-.*\.cjs$/.test(f)).length;
+    assert.ok(readme.includes(`tests-${testFiles}%20files%20green`), `README 测试数 badge = ${testFiles} 件（实况动态）`);
   });
 }
 

@@ -81,9 +81,10 @@ function makeWorkdir() {
 (async () => {
   console.log("\n═══ cloud-tools.cjs 工具集与安全沙盒 ═══");
 
-  await test("toolDefinitions：默认 13 工具（v3.50.0 四件套+v3.52.0 二期两件+v3.53.0 knowledge_search），allowCommand 时 14 个", () => {
-    assert.strictEqual(toolDefinitions(false).length, 13);
-    assert.strictEqual(toolDefinitions(true).length, 14);
+  await test("toolDefinitions：默认 14 工具（v3.50.0 四件套+二期两件+knowledge_search+v3.57.0 rename_conversation），allowCommand 时 15 个", () => {
+    assert.strictEqual(toolDefinitions(false).length, 14);
+    assert.strictEqual(toolDefinitions(true).length, 15);
+    assert.ok(toolDefinitions(false).map((t) => t.function.name).includes("rename_conversation"), "v3.57.0 对话改名工具在基础面");
     const namesAll = toolDefinitions(false).map((t) => t.function.name);
     assert.ok(namesAll.includes("spawn_agent"), "子 Agent 包工头工具在册（模块四）");
     // v3.50.0 四件套在册（search_files/web_search/http_request/schedule_task）
@@ -275,7 +276,7 @@ function makeWorkdir() {
 
   await test("buildAnthropicBody：tools 转 input_schema 格式", () => {
     const body = buildAnthropicBody([{ role: "user", content: "hi" }], { tools: toolDefinitions(false) });
-    assert.strictEqual(body.tools.length, 13); // v3.50.0 四件套 + v3.52.0 二期两件 + v3.53.0 knowledge_search
+    assert.strictEqual(body.tools.length, 14); // +v3.57.0 rename_conversation（基础面 14 工具）
     const schemaNames = body.tools.map((t) => t.name);
     assert.ok(schemaNames.includes("search_files") && schemaNames.includes("schedule_task"), "四件套随双协议转换");
     assert.ok(body.tools[0].input_schema);
@@ -301,7 +302,7 @@ function makeWorkdir() {
       assert.strictEqual(result.toolCalls[0].name, "read_file");
       assert.strictEqual(result.toolCalls[0].arguments, '{"path":"a.txt"}');
       const sent = JSON.parse(requests[0].body);
-      assert.ok(Array.isArray(sent.tools) && sent.tools.length === 13, "请求体应带 tools（v3.50.0 四件套+v3.52.0 二期两件+v3.53.0 在册）");
+      assert.ok(Array.isArray(sent.tools) && sent.tools.length === 14, "请求体应带 tools（基础面 14 工具，v3.57.0 rename_conversation 在册）");
     } finally {
       server.close();
     }

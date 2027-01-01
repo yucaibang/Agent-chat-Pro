@@ -670,10 +670,11 @@ async function runThinkingCostTests() {
     for (const level of p.levels) assert.ok(typeof level.cost === "number" && level.cost >= 1, `挡位 ${level.id} 带 cost`);
     assert.strictEqual(p.levels.find((l) => l.id === "high").cost, 4, "高挡=×4");
   });
-  await test("D-2 档位随模型各异且 cost 表覆盖（GLM5 七挡 Max=×10；doubao 开关=×1）", () => {
+  await test("D-2 档位随模型各异且 cost 表覆盖（GLM5 三挡 Max=×10；doubao 开关=×1）", () => {
     const glm5 = levels.resolveThinkingProfile("zhipu", "glm-5-plus");
     const maxL = glm5.levels.find((l) => l.id === "max");
-    assert.ok(glm5.levels.length >= 6, "GLM5 多挡");
+    // v3.57.0 挡位对齐 10 张厂商图：GLM-5 系按图三挡（低/高/最高），Max 仍 ×10
+    assert.ok(glm5.levels.length >= 3, "GLM5 多挡");
     assert.strictEqual(maxL.cost, 10, "Max=×10");
     const doubao = levels.resolveThinkingProfile("doubao", "doubao-pro");
     assert.ok(doubao.levels.every((l) => l.cost === 1), "开关类=基准 ×1");

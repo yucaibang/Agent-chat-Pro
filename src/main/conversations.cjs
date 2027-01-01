@@ -153,7 +153,7 @@ function flushNowSync() {
 // v3.35.6：建对话即归属工作区（渲染层按当前工作区传入；缺省 single 兼容既有调用）
 function createConversation(workspaceType = "single") {
   const now = new Date().toISOString();
-  const conversation = { id: randomUUID(), workspaceType: normalizeWorkspaceType(workspaceType), title: "新对话", sessionId: "", localSessionId: "", sshSessionId: "", lastConnectionMode: "", createdAt: now, updatedAt: now, pinned: false, messages: [] };
+  const conversation = { id: randomUUID(), workspaceType: normalizeWorkspaceType(workspaceType), title: "新对话", sessionId: "", localSessionId: "", sshSessionId: "", lastConnectionMode: "", createdAt: now, updatedAt: now, pinned: false, archived: false, messages: [] };
   conversation.archiveFile = archiveFileName(conversation.title, conversation.createdAt, conversation.id);
   const all = read();
   all.unshift(conversation);
@@ -178,6 +178,7 @@ function listConversations(workspaceType = "") {
         title: conversation.title,
         workspaceType: workspaceTypeOf(conversation),
         pinned: Boolean(conversation.pinned),
+        archived: Boolean(conversation.archived), // v3.57.0 对话级归档（与 archiveFile 压缩历史档案是两回事）
         updatedAt: conversation.updatedAt,
         sessionId: conversation.sessionId,
         archiveFile: conversation.archiveFile,
@@ -194,6 +195,18 @@ function setConversationPinned(id, pinned) {
   conversation.pinned = Boolean(pinned);
   write(all);
   return { id: conversation.id, pinned: conversation.pinned };
+}
+
+// v3.57.0 对话级归档（用户令「历史对话选项可置顶、归档」）：archived=true 的对话折进历史面板
+// 「已归档」折叠区，不参与主列表；搜索照常命中；打开后照常聊天。与 archiveFile（压缩历史
+// 档案 markdown 文件，v3.15.0 起）是两套语义——归档只影响列表呈现，不删不并任何消息。
+function setConversationArchived(id, archived) {
+  const all = read();
+  const conversation = all.find((item) => item.id === id);
+  if (!conversation) throw new Error("找不到此本地对话。请新建对话后重试。");
+  conversation.archived = Boolean(archived);
+  write(all);
+  return { id: conversation.id, archived: conversation.archived };
 }
 
 function getConversation(id) {
@@ -583,6 +596,7 @@ module.exports = {
   prepareConversationDirectory,
   renameConversation,
   setConversationPinned,
+  setConversationArchived,
   saveConversationSession,
   saveAssistantDraft,
   searchConversations,

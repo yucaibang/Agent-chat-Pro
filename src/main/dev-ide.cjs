@@ -55,7 +55,7 @@ function assertInsidePosix(workdir, relativePath) {
 /** 本地路径护栏：同族语义（path.resolve + 相对包含校验；Windows 反斜杠由 resolve 归一） */
 function assertInsideLocal(workdir, relativePath) {
   const rawBase = String(workdir || "").trim();
-  if (!rawBase) throw new Error("工作目录未配置，请先在连接设置中配置工作目录。"); // 空会落到 cwd，必须在 resolve 前拒
+  if (!rawBase) throw new Error("工作目录未配置，请先在配置设置中配置工作目录。"); // 空会落到 cwd，必须在 resolve 前拒
   const base = path.resolve(rawBase);
   const raw = String(relativePath || "").trim() || ".";
   if (raw.includes("\0")) throw new Error("路径包含非法字符。");

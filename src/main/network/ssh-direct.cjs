@@ -103,7 +103,7 @@ class SshDirectTransport extends Transport {
       client.once("error", (error) => {
         clearTimeout(timeout);
         const message = error.message === "All configured authentication methods failed"
-          ? "SSH 账号或密码不正确，请在连接设置中重新填写。"
+          ? "SSH 账号或密码不正确，请在配置设置中重新填写。"
           : `SSH 连接失败：${error.message}`;
         reject(new Error(message));
       });

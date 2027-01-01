@@ -54,10 +54,10 @@ const skillsLibrary = require("./src/main/skills-library.cjs");
 
 console.log("── ① cloud-tools 四件套 ──");
 
-check("toolDefinitions 共 14 个（含四件套+v3.52.0 二期两件+v3.53.0 knowledge_search）", () => {
+check("toolDefinitions 共 15 个（四件套+二期两件+knowledge_search+run_command+v3.57.0 rename_conversation）", () => {
   const names = cloudTools.toolDefinitions(true).map((tool) => tool.function.name);
   assert.deepStrictEqual(names, [
-    "ask_user", "spawn_agent", "read_file", "write_file", "list_directory", "web_fetch",
+    "ask_user", "rename_conversation", "spawn_agent", "read_file", "write_file", "list_directory", "web_fetch",
     "search_files", "web_search", "http_request", "schedule_task",
     "image_process", "browser_control", "knowledge_search", "run_command"
   ]);

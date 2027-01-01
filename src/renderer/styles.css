@@ -289,6 +289,35 @@ body.maximized .window-shell { border-radius: 0; border: 0; box-shadow: none; }
 .conversation-popover button.danger { color: #f0a099; }
 .history-empty { color: var(--text-dim); font-size: 12px; text-align: center; padding: 18px 5px; margin: 0; }
 .conversation-snippet { margin: 0; padding: 2px 9px 6px; color: var(--text-muted); font-size: 11px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* v3.57.0 对话级归档：历史面板「已归档」折叠区（archived 管线） */
+.conversation-archive-block { margin-top: 8px; border-top: 1px solid var(--border-sidebar); padding-top: 4px; }
+.conversation-archive-block > summary { cursor: pointer; user-select: none; color: var(--text-tertiary); font-size: 12px; padding: 6px 9px; border-radius: 8px; list-style: none; }
+.conversation-archive-block > summary::-webkit-details-marker { display: none; }
+.conversation-archive-block > summary::before { content: "▸ "; display: inline-block; transition: transform .15s; }
+.conversation-archive-block[open] > summary::before { transform: rotate(90deg); }
+.conversation-archive-block > summary:hover { background: var(--bg-active); color: var(--text-secondary); }
+.conversation-archive-block .conversation-row.archived { opacity: .78; }
+
+/* ── v3.57.0 +号菜单（📎 上传文件 / ↩ 续接对话，GPT 同款上弹）── */
+.attach-menu, .resume-conversation-menu {
+  z-index: 60; display: flex; flex-direction: column; padding: 5px;
+  background: var(--bg-popover); border: 1px solid var(--border-popover);
+  border-radius: 10px; box-shadow: var(--shadow-dropdown);
+}
+.attach-menu button { border: 0; border-radius: 7px; background: transparent; color: var(--text-secondary); padding: 9px 12px; text-align: left; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.attach-menu button:hover { background: var(--bg-active); color: var(--text-primary); }
+.resume-conversation-menu { width: min(340px, calc(100vw - 32px)); max-height: 340px; overflow-y: auto; }
+.resume-menu-title { padding: 6px 10px 4px; color: var(--text-tertiary); font-size: 11px; user-select: none; }
+.resume-item { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; border-radius: 7px; background: transparent; color: var(--text-secondary); padding: 8px 10px; text-align: left; font-size: 12.5px; cursor: pointer; }
+.resume-item:hover { background: var(--bg-active); color: var(--text-primary); }
+.resume-item.active { color: var(--text-primary); }
+.resume-item .resume-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resume-item .resume-time { flex: none; color: var(--text-tertiary); font-size: 11px; }
+.resume-empty { padding: 10px 12px; color: var(--text-muted); font-size: 12px; }
+
+/* ── v3.57.0 AI 服务免责协议弹窗 ── */
+.ai-agreement-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; color: var(--text-secondary); font-size: 13px; line-height: 1.7; }
+.ai-agreement-list li strong { color: var(--text-primary); }
 .plain-button { flex: 0 0 auto; border: 0; background: transparent; }
 .connection-state { display: flex; align-items: center; gap: 8px; color: var(--text-tertiary); font-size: 13px; padding: 0 8px; }
 .connection-state i { display: block; width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); }
@@ -1475,7 +1504,7 @@ body.devpanel-absent .dev-panel, body.devpanel-absent .dev-rail { display: none 
   color: var(--text-primary); padding: 7px 10px; font-size: 13px; min-width: 0;
 }
 .group-add-grid .primary { grid-column: 1 / -1; }
-/* ── v3.35.9 云端节点「拉取模型列表」（与连接设置云端同款官方 GET /models 实拉）── */
+/* ── v3.35.9 云端节点「拉取模型列表」（与配置设置云端同款官方 GET /models 实拉）── */
 .group-add-grid .plain-button { align-self: center; white-space: nowrap; }
 .pool-fetch-result { grid-column: 1 / -1; font-size: 11px; color: var(--text-muted); line-height: 1.5; }
 /* ── v3.35.7 群聊思考面板（成员堆叠节：群内多少个 AI 就按各自模型档位一个个往上叠+预计消耗倍数）── */

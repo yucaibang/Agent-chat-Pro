@@ -3,7 +3,7 @@
 // 调研结论（L2，2026-10-31）：Electron 内置 webkitSpeechRecognition 依赖 Chrome 专属云服务，
 // 在 Electron 里从未真正可用（electron/electron#46143 维护者原话 "it never worked, the remote
 // transcription relies on Google servers"），故走「渲染层录 WAV → 主进程转发云端转录端点」。
-// 复用连接设置已保存的云端密钥（getCloudAiConfig），零新增配置：
+// 复用配置设置已保存的云端密钥（getCloudAiConfig），零新增配置：
 // - zhipu      POST {baseURL}/audio/transcriptions  model=glm-asr-2512            （官方限 .wav/.mp3 ≤25MB ≤30 秒）
 // - siliconflow 同上                                 model=FunAudioLLM/SenseVoiceSmall
 // - openai     同上                                  model=whisper-1
@@ -32,7 +32,7 @@ function asrInfoFor(provider) {
   if (!model) {
     return {
       supported: false,
-      reason: "该服务商没有公开的语音识别接口。语音输入目前支持：智谱 / 硅基流动 / OpenAI——在连接设置切换云端服务商即可使用。",
+      reason: "该服务商没有公开的语音识别接口。语音输入目前支持：智谱 / 硅基流动 / OpenAI——在配置设置切换云端服务商即可使用。",
     };
   }
   return { supported: true, model, maxSeconds: Math.min(ASR_LIMIT_SECONDS[key] || 60, 300) };
@@ -48,7 +48,7 @@ function voiceChineseErrorForStatus(status) {
 }
 
 // 渲染层已把麦克风采成 16kHz 16bit 单声道 WAV 的 base64，主进程只负责发 multipart 转录请求。
-// payload: { audioBase64, seconds }；密钥/服务商/地址一律以连接设置已保存云配置为准（读 getCloudAiConfig 由调用方注入，
+// payload: { audioBase64, seconds }；密钥/服务商/地址一律以配置设置已保存云配置为准（读 getCloudAiConfig 由调用方注入，
 //   与 cloud:fetch-models「main.cjs 负责拼接已存密钥」同款分工，本模块不触碰加密存储）。
 async function transcribeAudio(config = {}, payload = {}, fetchImpl = globalThis.fetch) {
   const info = asrInfoFor(config.provider);
@@ -63,10 +63,10 @@ async function transcribeAudio(config = {}, payload = {}, fetchImpl = globalThis
     return { ok: false, reason: "没有收到录音数据，请重试", };
   }
   if (!apiKey) {
-    return { ok: false, noKey: true, reason: "尚未在连接设置保存云端 API Key：先在「连接设置 → 云端 AI」保存密钥，再用听说。" };
+    return { ok: false, noKey: true, reason: "尚未在配置设置保存云端 API Key：先在「配置设置 → 云端 AI」保存密钥，再用听说。" };
   }
   if (!baseUrl) {
-    return { ok: false, reason: "云端 API 地址为空，请在连接设置补全后重试" };
+    return { ok: false, reason: "云端 API 地址为空，请在配置设置补全后重试" };
   }
   if (seconds > info.maxSeconds + 1) {
     return { ok: false, reason: `录音 ${Math.round(seconds)} 秒超出该服务商上限（${info.maxSeconds} 秒），请分几段说` };

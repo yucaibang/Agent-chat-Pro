@@ -259,10 +259,10 @@ function readRaw() {
     const backup = `${source}.corrupt-${new Date().toISOString().replace(/[:.]/g, "-")}.bak`;
     try {
       fs.renameSync(source, backup);
-      recoveryNotice = `检测到损坏的连接设置，已备份为 ${path.basename(backup)}，请重新检查并保存设置。`;
+      recoveryNotice = `检测到损坏的配置设置，已备份为 ${path.basename(backup)}，请重新检查并保存设置。`;
       return {};
     } catch (backupError) {
-      throw new Error("无法读取本地连接设置，且无法创建恢复备份：" + backupError.message);
+      throw new Error("无法读取本地配置设置，且无法创建恢复备份：" + backupError.message);
     }
   }
 }
@@ -587,7 +587,7 @@ function decryptStoredString(encoded, label) {
   try {
     return safeStorage.decryptString(Buffer.from(encoded, "base64"));
   } catch (error) {
-    throw new Error(`本机保存的${label}已失效，请在"连接设置"中重新输入并保存后重试。`);
+    throw new Error(`本机保存的${label}已失效，请在"配置设置"中重新输入并保存后重试。`);
   }
 }
 
@@ -597,7 +597,7 @@ function getSshConnection() {
   // v3.18.0 F4：密码取当前活跃卡槽（顶层 raw.password 是活跃槽镜像，做兜底）
   const slot = activeSshProfileSlot(raw);
   const passwordStored = slot.password || raw.password || "";
-  if (!passwordStored) throw new Error("请先在连接设置中保存密码。");
+  if (!passwordStored) throw new Error("请先在配置设置中保存密码。");
   if (!safeStorage.isEncryptionAvailable()) {
     throw new Error("Windows 系统加密不可用，无法安全保存 SSH 密码。");
   }

@@ -33,12 +33,12 @@ function encrypt(value, unavailableMessage = "本机加密不可用，请检查�
 }
 
 function decrypt(encoded, label = "密码") {
-  if (!isAvailable()) throw new Error(`本机加密不可用，无法解密${label}。请在连接设置中重新输入并保存后重试。`);
+  if (!isAvailable()) throw new Error(`本机加密不可用，无法解密${label}。请在配置设置中重新输入并保存后重试。`);
   try {
     const buffer = Buffer.from(encoded, "base64");
     return safeStorage.decryptString(buffer);
   } catch {
-    throw new Error(`本机保存的${label}已失效，请在连接设置中重新输入并保存后重试。`);
+    throw new Error(`本机保存的${label}已失效，请在配置设置中重新输入并保存后重试。`);
   }
 }
 

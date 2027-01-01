@@ -250,7 +250,7 @@ function populateSettings(settings) {
     const hasOfficialKey = Boolean(settings.officialAuto?.hasApiKey);
     officialKeyInput.value = "";
     officialKeyInput.type = "password";
-    officialKeyInput.placeholder = hasOfficialKey ? "已安全保存密钥；留空不会修改" : "在此粘贴官方自动专属 API 密钥";
+    officialKeyInput.placeholder = hasOfficialKey ? "已安全保存密钥；留空不会修改" : "粘贴你自己的 API 密钥；留空则用内置密钥（v3.57.0 起）";
     document.querySelector("#toggle-cloud-official-key").textContent = "显示";
   }
   const officialModelInput = document.querySelector("#cloud-official-model");
@@ -940,7 +940,32 @@ function updateEmptyLanding() {
   const main = empty?.closest(".main");
   if (!empty || !main) return;
   const centered = !empty.hidden && !elements.composer?.classList?.contains("group-mode"); // 群聊布局（工具栏/成员牌）不启用居中形态，零回归面
+  // v3.57.0（用户令「输入文字开启一轮新对话时输入栏下移要有移动动画」）：FLIP——形态翻转时
+  // 先测 toggle 前 composer 位置，toggle 后测目标位置，反向 translateY 起步、transition 滑回 0；
+  // 判定：仅 composer-centered 翻转沿生效（同值 toggle/群聊面板/减动效偏好不动画，零回归面）
+  const composer = elements.composer || document.querySelector(".composer");
+  const wasCentered = main.classList.contains("composer-centered");
+  const animatable = Boolean(composer) && wasCentered !== centered && !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  const firstRect = animatable ? composer.getBoundingClientRect() : null;
   main.classList.toggle("composer-centered", centered);
+  if (animatable && firstRect) {
+    const dy = firstRect.top - composer.getBoundingClientRect().top; // 退出居中=输入栏下移（dy 为负起步）
+    if (Math.abs(dy) > 4) {
+      composer.style.transition = "none";
+      composer.style.transform = `translateY(${dy}px)`;
+      requestAnimationFrame(() => {
+        composer.style.transition = "transform 260ms cubic-bezier(.22, .8, .26, 1)";
+        composer.style.transform = "";
+        composer.addEventListener("transitionend", function clear() {
+          composer.style.transition = "";
+          composer.removeEventListener("transitionend", clear);
+        }, { once: true });
+      });
+    } else {
+      composer.style.transform = "";
+      composer.style.transition = "";
+    }
+  }
   if (!centered) return;
   // 空态欢迎语：日常两选一；早上（5~11 时）合并早组四选一；深夜（22~5 时）合并夜组四选一（用户令）
   const greetingEl = empty.querySelector("h2");
@@ -2582,15 +2607,19 @@ async function refreshConversationList() {
     conversationCache = await window.agentChatPro.listConversations(currentWorkspace);
     elements.historyCount.textContent = String(conversationCache.length);
     elements.conversationList.replaceChildren();
-    conversationCache.forEach((conversation) => {
+    // v3.57.0 对话级归档：主列表只列未归档对话（置顶优先排序在主进程已做）；
+    // 归档对话折进「已归档」details 折叠区，展开可打开/取消归档（菜单里），消息档案不动
+    const activeConversations = conversationCache.filter((item) => !item.archived);
+    const archivedConversations = conversationCache.filter((item) => item.archived);
+    const appendRow = (parent, conversation, isArchived = false) => {
       if (conversation.id === conversationId) conversationTitle = conversation.title; // v3.41.0：同上（改名后无需切出重进）
       const row = document.createElement("div");
-      row.className = "conversation-row" + (conversation.id === conversationId ? " active" : "");
+      row.className = "conversation-row" + (conversation.id === conversationId ? " active" : "") + (isArchived ? " archived" : "");
       const button = document.createElement("button");
       button.className = "conversation-item";
       const titleSpan = document.createElement("span");
       titleSpan.className = "conversation-title";
-      titleSpan.textContent = conversation.title;
+      titleSpan.textContent = isArchived ? `📦 ${conversation.title}` : conversation.title;
       button.append(titleSpan);
       const modeIcon = CONVERSATION_MODE_ICONS[conversation.lastConnectionMode];
       if (modeIcon) {
@@ -2609,8 +2638,24 @@ async function refreshConversationList() {
       menu.textContent = "⋯";
       menu.addEventListener("click", (event) => showConversationMenu(event, conversation));
       row.append(button, menu);
-      elements.conversationList.append(row);
-    });
+      if (!isArchived && conversation.snippet) {
+        const snippetEl = document.createElement("p");
+        snippetEl.className = "conversation-snippet";
+        snippetEl.textContent = conversation.snippet;
+        row.append(snippetEl);
+      }
+      parent.append(row);
+    };
+    activeConversations.forEach((conversation) => appendRow(elements.conversationList, conversation));
+    if (archivedConversations.length) {
+      const archiveBlock = document.createElement("details");
+      archiveBlock.className = "conversation-archive-block";
+      const summary = document.createElement("summary");
+      summary.textContent = `🗂 已归档（${archivedConversations.length}）`;
+      archiveBlock.append(summary);
+      archivedConversations.forEach((conversation) => appendRow(archiveBlock, conversation, true));
+      elements.conversationList.append(archiveBlock);
+    }
     if (!conversationCache.length) {
       const empty = document.createElement("p");
       empty.className = "history-empty";
@@ -2631,6 +2676,16 @@ function showConversationMenu(event, conversation) {
     if (title === null) return;
     try { await window.agentChatPro.renameConversation(conversation.id, title); await refreshConversationList(); }
     catch (error) { alert(error.message); }
+    finally { popover.remove(); }
+  });
+  // v3.57.0（用户令「历史对话选项可置顶、归档」）：置顶——主进程管线（pinned 字段 +
+  // listConversations 置顶优先排序）v3.53.0 起已在通，本轮只补菜单按钮出口
+  const pin = document.createElement("button");
+  pin.textContent = conversation.pinned ? "📌 取消置顶" : "📌 置顶";
+  pin.addEventListener("click", async () => {
+    try { await window.agentChatPro.setConversationPinned(conversation.id, !conversation.pinned); await refreshConversationList(); }
+    catch (error) { alert(error.message); }
+    finally { popover.remove(); }
   });
   const archive = document.createElement("button");
   archive.textContent = "打开存档";
@@ -2638,20 +2693,37 @@ function showConversationMenu(event, conversation) {
     try { await window.agentChatPro.showConversationArchive(conversation.id); popover.remove(); }
     catch (error) { alert(error.message); }
   });
+  // v3.57.0 对话级归档（archived 管线）——与「打开存档」（archiveFile 压缩历史档案）是两回事：
+  // 归档只影响历史面板呈现（折进「已归档」折叠区），不动任何消息与档案文件
+  const archiveToggle = document.createElement("button");
+  archiveToggle.textContent = conversation.archived ? "📦 取消归档" : "📦 归档";
+  archiveToggle.addEventListener("click", async () => {
+    try { await window.agentChatPro.setConversationArchived(conversation.id, !conversation.archived); await refreshConversationList(); }
+    catch (error) { alert(error.message); }
+    finally { popover.remove(); }
+  });
   const remove = document.createElement("button");
   remove.className = "danger";
   remove.textContent = "删除";
   remove.addEventListener("click", async () => {
-    if (!confirm(`确定删除“${conversation.title}”吗？此操作只删除本机聊天记录，NAS 文件不会删除。`)) return;
+    // v3.57.0 bug④（用户实锤「无论什么模式下永远只提示 ssh 的警告」）：删除警告按本对话
+    // 真实模式三分支——lastConnectionMode（该对话最后用过的模式，新对话没发过消息时回退当前模式）
+    const mode = conversation.lastConnectionMode || currentConnectionMode || "ssh";
+    const hint = mode === "ssh"
+      ? "此操作只删除本机聊天记录，NAS 上的会话文件不会删除。"
+      : mode === "cloud"
+        ? "此操作只删除本机聊天记录，云端服务商侧不受影响。"
+        : "此操作只删除本机聊天记录。";
+    if (!confirm(`确定删除“${conversation.title}”吗？\n${hint}`)) return;
     await window.agentChatPro.deleteConversation(conversation.id);
     popover.remove();
     if (conversation.id === conversationId) {
-      const remaining = await window.agentChatPro.listConversations(currentWorkspace);
+      const remaining = (await window.agentChatPro.listConversations(currentWorkspace)).filter((item) => !item.archived);
       if (remaining.length) await loadConversation(remaining[0].id);
       else await createNewConversation();
     } else await refreshConversationList();
   });
-  popover.append(rename, archive, remove);
+  popover.append(rename, pin, archive, archiveToggle, remove);
   event.currentTarget.closest(".conversation-row").append(popover);
   const close = (click) => {
     if (!popover.contains(click.target) && click.target !== event.currentTarget) {
@@ -3439,7 +3511,7 @@ function connectionFailureBrief(error) {
     : "检查连接配置；或到设置 → 诊断查看详细错误";
   if (/ENOTFOUND|EAI_AGAIN|getaddrinfo/i.test(message)) {
     reason = "主机地址无法解析（地址拼写或 DNS 问题）";
-    action = "到连接设置核对主机地址拼写，确认本机网络可达";
+    action = "到配置设置核对主机地址拼写，确认本机网络可达";
   } else if (/ECONNREFUSED/i.test(message)) {
     reason = "目标端口拒绝连接（端口未开放或远端服务未启动）";
     action = "确认地址端口与远端 SSH/AI 服务已在运行，防火墙未拦截该端口";
@@ -3687,7 +3759,7 @@ document.querySelector("#header-appearance").addEventListener("click", openAppea
 document.querySelector("#close-settings").addEventListener("click", () => elements.dialog.close());
 document.querySelector("#close-appearance").addEventListener("click", () => document.querySelector("#appearance-dialog").close());
 
-// ── 设置中心导航（v3.12.2：连接设置 / 插件 / 关于）──
+// ── 设置中心导航（v3.12.2：配置设置 / 插件 / 关于）──
 function switchSettingsTab(tab) {
   document.querySelectorAll("[data-settings-tab]").forEach((item) => item.classList.toggle("active", item.dataset.settingsTab === tab));
   // hidden 与 .active 同步切换（v3.12.4 修复：两套 CSS 显示模型——
@@ -5231,12 +5303,114 @@ elements.prompt.addEventListener("scroll", () => {
   mirror.scrollTop = elements.prompt.scrollTop;
   mirror.scrollLeft = elements.prompt.scrollLeft;
 });
-document.querySelector("#attach").addEventListener("click", () => elements.filePicker.click());
+// ── v3.57.0（用户令「+号按钮功能改成向GPT那样：上传文件+续接对话」）──
+// GPT 同款上弹双项菜单：📎 上传文件（原 filePicker 直开链路不变）/ ↩ 续接对话（弹出最近
+// 未归档对话选择列表，用户拍板语义=选中后直接打开那个对话继续聊）。fixed 定位挂 body
+// （不依赖父级 position 形态，任何布局/滚动状态不跑位）。
+const openFloatingMenu = (element, rect, offset = 6) => {
+  if (!element) return;
+  element.style.position = "fixed";
+  element.style.left = `${Math.max(8, rect.left)}px`;
+  element.style.bottom = `${Math.max(8, window.innerHeight - rect.top + offset)}px`;
+  element.style.right = "auto";
+  document.body.append(element);
+};
+
+document.querySelector("#attach").addEventListener("click", (event) => {
+  const anchor = event.currentTarget;
+  const anchorRect = anchor.getBoundingClientRect();
+  const existing = document.querySelector(".attach-menu");
+  if (existing) { existing.remove(); return; } // 二次点击=收起
+  document.querySelector(".resume-conversation-menu")?.remove();
+  const menu = document.createElement("div");
+  menu.className = "attach-menu";
+  const upload = document.createElement("button");
+  upload.type = "button";
+  upload.textContent = "📎 上传文件";
+  upload.addEventListener("click", () => { menu.remove(); elements.filePicker.click(); });
+  const resume = document.createElement("button");
+  resume.type = "button";
+  resume.textContent = "↩ 续接对话";
+  resume.addEventListener("click", () => {
+    menu.remove();
+    openResumeConversationMenu(anchorRect);
+  });
+  menu.append(upload, resume);
+  openFloatingMenu(menu, anchorRect);
+  event.stopPropagation();
+  const close = (click) => {
+    if (!menu.contains(click.target) && click.target !== anchor) { menu.remove(); document.removeEventListener("click", close, true); }
+  };
+  setTimeout(() => document.addEventListener("click", close, true));
+});
+
+/** v3.57.0 续接对话选择列表：最近 12 条未归档对话（当前工作区，置顶标📌/模式徽章/相对时间），
+ *  选中=直接 loadConversation 打开那个对话继续聊（用户拍板语义），不在当前对话里拼接上下文 */
+const openResumeConversationMenu = async (anchorRect) => {
+  document.querySelector(".resume-conversation-menu")?.remove();
+  const all = await window.agentChatPro.listConversations(currentWorkspace);
+  const pool = all.filter((item) => !item.archived).slice(0, 12);
+  const picker = document.createElement("div");
+  picker.className = "resume-conversation-menu";
+  if (!pool.length) {
+    const empty = document.createElement("div");
+    empty.className = "resume-empty";
+    empty.textContent = "这个工作区还没有历史对话，先发一条消息再续接。";
+    picker.append(empty);
+    openFloatingMenu(picker, anchorRect);
+    setTimeout(() => document.addEventListener("click", () => picker.remove(), { once: true }));
+    return;
+  }
+  picker.append(Object.assign(document.createElement("div"), { className: "resume-menu-title", textContent: "选择要续接的对话" }));
+  pool.forEach((conv) => {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "resume-item" + (conv.id === conversationId ? " active" : "");
+    const nameSpan = document.createElement("span");
+    nameSpan.className = "resume-title";
+    nameSpan.textContent = (conv.pinned ? "📌 " : "") + conv.title;
+    item.append(nameSpan);
+    const modeIcon = CONVERSATION_MODE_ICONS[conv.lastConnectionMode];
+    if (modeIcon) {
+      const badge = document.createElement("span");
+      badge.className = "conversation-mode-icon";
+      badge.textContent = modeIcon;
+      badge.title = `${CONVERSATION_MODE_LABELS[conv.lastConnectionMode]}模式`;
+      item.append(badge);
+    }
+    const when = document.createElement("span");
+    when.className = "resume-time";
+    when.textContent = formatResumeTime(conv.updatedAt);
+    item.append(when);
+    item.title = conv.preview || conv.title;
+    item.addEventListener("click", () => { picker.remove(); void loadConversation(conv.id); });
+    picker.append(item);
+  });
+  openFloatingMenu(picker, anchorRect);
+  const close = (click) => {
+    if (!picker.contains(click.target)) { picker.remove(); document.removeEventListener("click", close, true); }
+  };
+  setTimeout(() => document.addEventListener("click", close, true));
+};
+
+/** v3.57.0 续接列表相对时间（今天/昨天/今年内/跨年） */
+const formatResumeTime = (iso) => {
+  const at = new Date(iso || "");
+  if (Number.isNaN(at.getTime())) return "";
+  const now = new Date();
+  const sameDay = at.toDateString() === now.toDateString();
+  if (sameDay) return at.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const options = { month: "numeric", day: "numeric" };
+  if (at.getFullYear() !== now.getFullYear()) options.year = "numeric";
+  if (at.toDateString() === yesterday.toDateString()) return `昨天 ${at.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`;
+  return at.toLocaleDateString("zh-CN", options);
+};
 
 // ── v3.36.0 输入栏「听说」：麦克风语音输入（点击开始录音，说完再点一次，云端转录把文字插进输入框）──
 // Electron 内置 webkitSpeechRecognition 在 Electron 里从未真正可用（electron#46143 维护者确认依赖
 // Chrome 专属云服务），故录音走渲染层 WebAudio 采 16kHz 单声道 WAV → voice:transcribe IPC →
-// 云端转录端点（智谱/硅基流动/OpenAI，密钥用连接设置已保存的云配置，零新增配置）。
+// 云端转录端点（智谱/硅基流动/OpenAI，密钥用配置设置已保存的云配置，零新增配置）。
 const voiceButton = document.querySelector("#voice");
 const VOICE_DEFAULT_PLACEHOLDER = elements.prompt?.placeholder || "给 Agent 发消息…（Enter 发送，Shift + Enter 换行）";
 let voiceSession = null; // { stream, audioContext, source, processor, chunks, sampleRate, startedAt, timer, maxSeconds, levels }
@@ -5380,7 +5554,7 @@ async function startVoiceInput() {
   try {
     const info = await window.agentChatPro.voiceInfo().catch(() => null);
     if (!info?.ok || !info.supported || !info.hasKey) {
-      voiceShowTip(info?.reason || (!info?.hasKey ? "尚未在连接设置保存云端 API Key，先去「连接设置 → 云端 AI」保存再用听说。" : "语音输入暂不支持当前云端服务商。"));
+      voiceShowTip(info?.reason || (!info?.hasKey ? "尚未在配置设置保存云端 API Key，先去「配置设置 → 云端 AI」保存再用听说。" : "语音输入暂不支持当前云端服务商。"));
       return;
     }
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -5611,7 +5785,11 @@ const THINK_LEVEL_EN = { eco: "eco", off: "", low: "low", medium: "middle", high
 // 注释本就写「Kimi 3.1 Pro」「GPT 5.4 Mini」，实现却走了纯字母段全大写 renderSeg →「KIMI 3.1 PRO」）；
 // 仅数字段之后续接的白名单词走 title case，段内含数字形态（qwen2.5 等）与无数字纯名（deepseek-chat
 // 全大写）路径不受影响。
-const THINK_NAME_TAIL_KEEP = new Set(["pro", "plus", "ultra", "max", "mini", "air", "lite", "nano", "turbo", "chat", "thinking", "flash", "fast"]);
+// v3.57.0（用户令 2027-01-01「后缀单词 flash,air,Pro,life,mini,max,flashx,airx,turbo,luna,sol 这些词
+// 能不能正常显示」）：白名单补 life/flashx/airx/luna/sol（其余词已在册）；flashx/airx 官方品牌形态
+// X 为大写（MiniMax AirX/FlashX），走 THINK_TAIL_BRAND 特殊映射不走通用 title case 首字大写余小写。
+const THINK_NAME_TAIL_KEEP = new Set(["pro", "plus", "ultra", "max", "mini", "air", "lite", "nano", "turbo", "chat", "thinking", "flash", "fast", "life", "flashx", "airx", "luna", "sol"]);
+const THINK_TAIL_BRAND = { flashx: "FlashX", airx: "AirX" };
 const formatThinkModelName = (raw) => {
   const s = String(raw || "").trim();
   if (!s) return "";
@@ -5631,7 +5809,11 @@ const formatThinkModelName = (raw) => {
   const renderSeg = (seg) => {
     const idx = seg.search(/\d/);
     if (idx < 0) {
-      if (tailTitleCase.has(seg.toLowerCase())) return seg.charAt(0).toUpperCase() + seg.slice(1).toLowerCase(); // 白名单档位词 → Title Case（Pro/Mini/Flash）
+      if (tailTitleCase.has(seg.toLowerCase())) {
+        const brand = THINK_TAIL_BRAND[seg.toLowerCase()];
+        if (brand) return brand; // v3.57.0：官方品牌形态特殊映射（FlashX/AirX）
+        return seg.charAt(0).toUpperCase() + seg.slice(1).toLowerCase(); // 白名单档位词 → Title Case（Pro/Mini/Flash）
+      }
       return seg.toUpperCase(); // 纯字母段 → 全大写
     }
     const numMatch = seg.slice(idx).match(/^[\d.]+/);
@@ -6198,7 +6380,7 @@ async function refreshComposerModePopup() {
     if (provider === "custom") {
       const note = document.createElement("div");
       note.className = "think-model-note";
-      note.textContent = "自定义服务商请在「连接设置 → 云端 AI」填写 Model ID";
+      note.textContent = "自定义服务商请在「配置设置 → 云端 AI」填写 Model ID";
       popoverEl.append(note);
       return;
     }
@@ -8014,10 +8196,37 @@ window.agentChatPro.getBrandConfig().then(config => {
     openSettings();
   }
   // v3.40.0：首次启动=新手向导（三段分流）；必填检查若已打开设置中心则不叠弹（下次启动再引导）
+  // v3.57.0：AI 服务免责协议先行（独立确认记录 acp-ai-agreement-v1，全量用户含升级老用户只弹
+  // 一次——向导只弹新用户，升级老用户不再进向导，协议面必须独立收口）
   setTimeout(() => {
-    if (!document.querySelector("#settings-dialog")?.open) openOnboarding();
+    if (document.querySelector("#settings-dialog")?.open) return; // 必填检查先开的设置=等下次启动
+    try {
+      if (localStorage.getItem(AI_AGREEMENT_KEY) === "done") { openOnboarding(); return; }
+    } catch { /* 存储不可用=视为未同意照常弹协议 */ }
+    showAiServiceAgreement();
   }, 1400);
 })();
+
+// ── v3.57.0 AI 服务免责协议（内嵌官方自动密钥的合规面）───────────────
+// 独立 dialog + localStorage 确认记录；「不同意」不关弹窗（状态条提示可稍后再同意），
+// 下次启动重新提示——未同意不落记录=合规面始终在前。
+const AI_AGREEMENT_KEY = "acp-ai-agreement-v1";
+
+function showAiServiceAgreement() {
+  const dialog = document.querySelector("#ai-agreement-dialog");
+  if (!dialog || typeof dialog.showModal !== "function") { openOnboarding(); return; } // DOM 缺失兜底：不挡向导
+  const agree = document.querySelector("#ai-agreement-agree");
+  const decline = document.querySelector("#ai-agreement-decline");
+  if (agree) agree.onclick = () => {
+    try { localStorage.setItem(AI_AGREEMENT_KEY, "done"); } catch { /* 存储不可用=下次启动重弹 */ }
+    dialog.close();
+    openOnboarding();
+  };
+  if (decline) decline.onclick = () => {
+    setConnection("已选择暂不同意的 AI 服务说明：「官方自动」等云端 AI 功能将不可用。可到 设置 → 关于 重新查看，或下次启动时再决定。", "error");
+  };
+  if (!dialog.open) dialog.showModal();
+}
 
 // ── v3.40.0：新手向导（三段分流）──────────────────────────────────────
 // 三段：①新/老用户（老用户直达全功能）②专业/普通（专业人士直达全功能）③普通用户三步引导（选 AI 类型→是否现在配置）
@@ -8139,6 +8348,9 @@ function showMessageContextMenu(event, item, kind) {
     const deleteItem = createContextMenuItem("🗑", "删除此条及下方所有消息", async () => {
       closeContextMenu();
       // v3.15.5 修复2：先同步落库（truncate IPC）成功后再删 DOM——切走切回不再复活
+      // v3.57.0 bug⑤（用户实锤「任意对话下删除发送的消息没有警告」）：落库删除前补确认框——
+      // 该操作会连本条带下方全部一并删除且不可恢复，删错了没有任何撤销手段，必须用户点明同意
+      if (!confirm("确定删除这条消息吗？\n删除会连同它下方的所有消息一并移除，且无法恢复。")) return;
       const anchorId = item.dataset.msgId || "";
       const anchorAt = item.dataset.msgAt || "";
       const anchorRole = item.dataset.msgRole || "user";
@@ -8865,7 +9077,7 @@ async function openGroupSetup() {
     });
     document.querySelector("#group-setup-close").addEventListener("click", () => dialog.close());
     dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
-    // ── v3.35.9 云端节点「🔄 拉取」：与连接设置云端同款官方 GET /models 实拉（用户令：填 Key 后不该再手打模型名）
+    // ── v3.35.9 云端节点「🔄 拉取」：与配置设置云端同款官方 GET /models 实拉（用户令：填 Key 后不该再手打模型名）
     const poolCloudProvider = document.querySelector("#pool-cloud-provider");
     const poolFetchButton = document.querySelector("#pool-cloud-fetch-models");
     const poolFetchResult = document.querySelector("#pool-cloud-fetch-result");

@@ -154,7 +154,10 @@ async function main() {
       "main/ssh.cjs": ["timer"],
       "main/network/derp-relay.cjs": ["socket"],
       "main/network/p2p-nat.cjs": ["socket"],
-      "main/cloud-chat.cjs": ["responseTimer"],
+      // v3.57.0 +fire：400 剥思考参数自动重发分支先引用后声明（const fire 定义在
+      // handleResponse 之后，重发只在响应时执行=运行时安全；流式状态/connectTimeoutMs
+      // 已全部声明前置，其余命中面归零）
+      "main/cloud-chat.cjs": ["responseTimer", "fire"],
       "main/adapters/ssh-cli-base.cjs": ["stream"],
       "main/modules/foundation/signal-contract/signal-chain.cjs": ["moduleId", "operation", "action", "opened"],
       // v3.50.0：coexistence-scanner 补登进混淆清单后首入扫描视野——region 是两个独立

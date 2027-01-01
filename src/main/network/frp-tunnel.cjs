@@ -146,7 +146,7 @@ class FrpTunnelTransport extends Transport {
 
   _friendlyError(error) {
     const msg = String(error?.message || error);
-    if (/authentication|密码|账号/i.test(msg)) return "SSH 账号或密码不正确，请检查连接设置。";
+    if (/authentication|密码|账号/i.test(msg)) return "SSH 账号或密码不正确，请检查配置设置。";
     if (/ECONNREFUSED/i.test(msg)) return "FRP 隧道端口被拒绝，请检查 FRP 服务器和端口配置。";
     if (/ETIMEDOUT|超时/i.test(msg)) return "FRP 隧道连接超时，请检查 FRP 服务器是否在线、隧道是否正常。";
     if (/ENOTFOUND/i.test(msg)) return "FRP 服务器域名解析失败，请检查服务器地址。";

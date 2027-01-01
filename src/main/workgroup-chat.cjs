@@ -273,7 +273,10 @@ async function runCloudMemberTurn(ctx, agent, input, group, rosterNames) {
               allowPrivateNetwork: toolsInfo.allowPrivateNetwork,
               // v3.54.0：run_command 审批闸与单聊同源（deps.cloudApprovalGate 由 main.cjs groupDeps 注入；
               // SSH/本机链不注入=bypass 语义与 mode-defaults 定案一致）
-              approvalGate: ctx.deps.approvalGate
+              approvalGate: ctx.deps.approvalGate,
+              // v3.57.0：AI 改对话名（rename_conversation）——群成员改当前群对话（deps 由 main.cjs 注入）
+              conversationId: input.conversationId,
+              renameConversation: ctx.deps.renameConversation
             });
             card.status = "completed";
             card.result = String(output).slice(0, 400);

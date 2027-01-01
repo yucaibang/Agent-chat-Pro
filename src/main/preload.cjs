@@ -80,6 +80,7 @@ contextBridge.exposeInMainWorld("agentChatPro", {
   clearConversationSession: (id) => ipcRenderer.invoke("conversations:clear-session", id),
   renameConversation: (id, title) => ipcRenderer.invoke("conversations:rename", id, title),
   setConversationPinned: (id, pinned) => ipcRenderer.invoke("conversations:set-pinned", id, pinned),
+  setConversationArchived: (id, archived) => ipcRenderer.invoke("conversations:set-archived", id, archived), // v3.57.0 对话级归档
   // v3.15.5 修复2：删除单条及下方所有落库消息（右键菜单同步删除）
   truncateConversationMessages: (id, anchor) => ipcRenderer.invoke("conversations:truncate", id, anchor),
   deleteConversation: (id) => ipcRenderer.invoke("conversations:delete", id),

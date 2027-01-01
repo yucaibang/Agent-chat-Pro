@@ -17,17 +17,31 @@ const OFFICIAL_AUTO_DEFAULT_MODEL = "gpt-5.4-mini";
 const OFFICIAL_AUTO_LABEL = "官方自动（OpenAI 旗舰）";
 
 /**
+ * v3.57.0 内置密钥（official-auto-embedded.cjs，.gitignore 不入版本历史）。
+ * 文件在（装机版/本机构建机）→ 命中内置 key；文件不在（其他环境）→ 回退空串=用户自填链照旧。
+ * @returns {string}
+ */
+function embeddedOfficialApiKey() {
+  try {
+    return String(require("./official-auto-embedded.cjs").apiKey || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+/**
  * 官方自动解析点（纯函数，单测直吃）。
  * @param {object} cloudConfig - getCloudAiConfig() 返回面（至少含 model）
  * @param {{apiKey?, model?}} officialAuto - settings 的官方自动段
  * @returns {null | {provider:"openai", baseURL:string, apiKey:string, model:string}}
  *   null = 非官方自动（不干预，调用方沿用原通道）
- * @throws 密钥未配置时中文错误（调用方 catch → 发送失败展示）
+ * @throws 内置密钥也不存在且用户未填时中文错误（调用方 catch → 发送失败展示）
  */
 function resolveOfficialAuto(cloudConfig, officialAuto) {
   const model = String((cloudConfig || {}).model || "");
   if (model !== OFFICIAL_AUTO_SENTINEL) return null;
-  const apiKey = String((officialAuto || {}).apiKey || "").trim();
+  // v3.57.0 密钥优先级：用户自填（设置页加密存储）> 内置密钥（official-auto-embedded）
+  const apiKey = String((officialAuto || {}).apiKey || "").trim() || embeddedOfficialApiKey();
   if (!apiKey) {
     throw new Error("「官方自动」尚未配置 API 密钥：请到 设置中心 → 云端 AI → 官方自动 填入 OpenAI 密钥。");
   }
@@ -45,5 +59,6 @@ module.exports = {
   OFFICIAL_AUTO_BASE_URL,
   OFFICIAL_AUTO_DEFAULT_MODEL,
   OFFICIAL_AUTO_LABEL,
+  embeddedOfficialApiKey,
   resolveOfficialAuto
 };

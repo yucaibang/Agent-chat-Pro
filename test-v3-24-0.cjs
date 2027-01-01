@@ -74,14 +74,15 @@ const pkg = JSON.parse(fs.readFileSync(PACKAGE_PATH, "utf8"));
 async function runLevelsTests() {
   console.log("── A 组：thinking-levels 挡位表与注入 ──");
 
-  await test("A1 智谱：GLM-4.x 两挡开关族；GLM-5 系七挡 effort 族", () => {
+  await test("A1 智谱：GLM-4.x 两挡开关族；GLM-5 系按图三挡（v3.57.0 挡位对齐 10 张厂商图）", () => {
     const glm4 = levels.resolveThinkingProfile("zhipu", "glm-4-flash");
     assert.strictEqual(glm4.family, "zhipu");
     assert.ok(glm4.levels.some((l) => l.id === "off") && glm4.levels.some((l) => l.id === "on"));
     assert.strictEqual(glm4.levels.length, 2);
+    // v3.57.0：glm-5 系命中按图精确表（glm3 kind 三挡：低/高/最高），旧一锅端七挡不再
     const glm5 = levels.resolveThinkingProfile("zhipu", "glm-5.3");
-    assert.strictEqual(glm5.levels.length, 7, "GLM-5 系应为七挡");
-    assert.ok(glm5.levels.some((l) => l.id === "xhigh") && glm5.levels.some((l) => l.id === "max"));
+    assert.deepStrictEqual(glm5.levels.map((l) => l.id), ["low", "high", "max"], "GLM-5 系应为三挡（低/高/最高）");
+    assert.strictEqual(glm5.family, "zhipu");
   });
 
   await test("A2 DeepSeek：开关 + effort 三档并存（off/low/high/max）", () => {
@@ -630,9 +631,11 @@ async function runV3242Tests() {
     const defaultsSrc = fs.readFileSync(path.join(ROOT, "src", "main", "modes", "mode-defaults.cjs"), "utf8");
     assert.ok(defaultsSrc.includes('eco: "--effort low"'), "THINKING_MAP.eco = --effort low（v3.49.0 真实省强制浅思考；v3.49.3 官方 CLI 无 --thinking-level 换挡）");
     // 云端注入器真测：eco → ecoChoiceFor(levels) 映射该模型真实最低挡（开关系=off 关思考，真省零开销）
+    // v3.57.0：GLM-5 系按图三挡（低/高/最高，无 off 挡）→ eco 收敛最低挡 low 浅思考（真实省=最低挡语义不变）
     const body = { model: "glm-5", messages: [] };
-    assert.strictEqual(levels.applyOpenAiThinking(body, { provider: "zhipu", model: "glm-5", choice: "eco" }), true, "GLM-5 eco 挡 → 映射 off 注入（真实省）");
-    assert.deepStrictEqual(body.thinking, { type: "disabled" }, "GLM-5 eco=关思考注入（thinking.type=disabled）");
+    assert.strictEqual(levels.applyOpenAiThinking(body, { provider: "zhipu", model: "glm-5", choice: "eco" }), true, "GLM-5 eco 挡 → 映射 low 注入（真实省=最低挡）");
+    assert.deepStrictEqual(body.thinking, { type: "enabled" }, "GLM-5 eco=开思考+浅挡");
+    assert.strictEqual(body.reasoning_effort, "low", "GLM-5 eco=reasoning_effort low 强制浅思考");
     const body2 = { model: "deepseek-chat", messages: [] };
     assert.strictEqual(levels.applyOpenAiThinking(body2, { provider: "deepseek", model: "deepseek-chat", choice: "eco" }), true, "DeepSeek eco 挡 → 映射 off 注入");
     assert.deepStrictEqual(body2.thinking, { type: "disabled" }, "DeepSeek eco=关思考注入");

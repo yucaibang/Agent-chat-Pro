@@ -96,11 +96,61 @@ function hasChoice(levels, choice) {
   return levels.some((l) => l.id === choice);
 }
 
-/** 模型挡位表（匹配链：provider 精判 → 模型前缀判；未命中=null=不支持思考调节） */
+/**
+ * v3.57.0 按图精确挡位表（用户 2027-01-01 供 10 张豆包客户端截图实锤，逐厂商逐型号适—not
+ * 一锅端）：模型名特征匹配、跨 provider 生效（豆包聚合端点下的 Kimi/DeepSeek/Qwen/GLM 模型
+ * 名照旧带品牌词，直连端点同名命中），命中优先于下方家族兜底链。挡位注入到公开 API 不存在
+ * 一一对应枚举的（如豆包客户端「低/中/高」），按该端点真实能力收敛（4.0 思考开关）——
+ * 用户拉错挡也不会报错：400 剥思考参数自动重发一次（cloud-chat stripThinkingFrom 兜底）。
+ * 无图的型号（MiniMax M4/Air/AirX/FlashX/Luna/Sol 等）保守零臆造：MiniMax 品牌词直接 null。
+ * 归一：doubao-seed-2-1-lite 这类「数字-数字」段先并成 2.1（真实模型 id 用 - 代小数点）。
+ */
+function resolveExactModelProfile(m) {
+  const norm = m.replace(/(\d)[-_\s](\d)/g, "$1.$2");
+  const version = (v) => new RegExp(String(v).replace(/\./g, "\\."));
+
+  // 豆包 Seed 系：2.2 Turbo 低/中/高（图1/图4）；2.1 Lite 自动/低/中/高（图3，详情默认自动）；
+  // 2.1 Pro 低/中/高（图4）；其余 Seed 型号走家族兜底（自动/关）
+  if (/(doubao|seed)/.test(norm)) {
+    if (version("2.2").test(norm) && /turbo/.test(norm)) return { family: "doubao_exact", model: m, levels: levelsOf("doubao3") };
+    if (version("2.1").test(norm) && /lite/.test(norm)) return { family: "doubao_exact", model: m, levels: levelsOf("doubaoLite") };
+    if (version("2.1").test(norm) && /pro/.test(norm)) return { family: "doubao_exact", model: m, levels: levelsOf("doubao3") };
+    return null;
+  }
+  // DeepSeek V4 系：低/中/高/极高/最高（图2 V4.1 Flash 实锤、图9 V4 Pro 实锤；V4 同代统一）
+  if (/deepseek/.test(norm) && /(v4|4\.1)/.test(norm)) {
+    return { family: "deepseek_v4", model: m, levels: levelsOf("effort5") };
+  }
+  // Kimi：K3.2 Flash 低/高/最高（图5 实锤）；K3.1 系低/中/高/极高/最高（图6 K3.1 Pro 高速
+  // 实锤；K3.1 Pro 正体同代同挡位集，仅速度倍率差）；其余 Kimi/K2 系走家族兜底（开关）
+  if (/kimi/.test(norm)) {
+    if (/k3\.2/.test(norm) && /flash/.test(norm)) return { family: "kimi", model: m, levels: levelsOf("k323") };
+    if (/k3\.1/.test(norm)) return { family: "kimi", model: m, levels: levelsOf("effort5") };
+    return null;
+  }
+  // GLM 5 系：低/高/最高（图8 GLM 5.4、图10 GLM 5.3/5.3 Flash 实锤——5.3 Flash 底栏常显
+  // 「低」同此集；4.x 系仍走家族开关档）
+  if (/glm/.test(norm) && /^\s*[-a-z]*5(\.\d+)?/i.test(norm.slice(norm.indexOf("glm") + 3))) {
+    return { family: "zhipu", model: m, levels: levelsOf("glm3") };
+  }
+  // Qwen 4 Max / 3.8 Max：低/高/极高（图7 实锤；3.8 Max 同族推）；其余 Qwen 走家族链
+  if (/qwen/.test(norm) && /(qwen.?4|qwen.?3\.8)/.test(norm) && /max/.test(norm)) {
+    return { family: "qwen4", model: m, levels: levelsOf("qwen4") };
+  }
+  return null;
+}
+
+/** 模型挡位表（匹配链：按图精确表 → provider 精判家族兜底；未命中=null=不支持思考调节） */
 function resolveThinkingProfile(provider, model) {
   const p = normalizeProvider(provider);
   const m = String(model || "").toLowerCase().trim();
   if (!m) return null;
+  // v3.57.0：按图精确挡位表先行（见 resolveExactModelProfile 注释），未命中走家族兜底链
+  const exact = resolveExactModelProfile(m);
+  if (exact) return exact;
+  // MiniMax 系（M4/M4 高速等，豆包清单有计费率、无挡位图）——终局保守：null（零挡位零注入），
+  // 不给家族兜底误挂「自动/关」档（聚合端点注入 thinking 到 MiniMax 模型无实锤依据）
+  if (/minimax/.test(m)) return null;
   const isProvider = (ids) => ids.includes(p);
 
   // Anthropic 原生 Messages 分支（provider=anthropic 或 claude 系模型）
@@ -242,6 +292,46 @@ function levelsRaw(kind, extra) {
         { id: "medium", label: "中" },
         { id: "high", label: "高" }
       ];
+    // ── v3.57.0 按图精确挡位集（挡位名称/数量逐厂商对齐客户端 UI，非一锅端）──
+    case "doubao3": // 豆包 2.2 Turbo / 2.1 Pro（图1/图4）：低/中/高
+      return [
+        { id: "low", label: "低" },
+        { id: "medium", label: "中" },
+        { id: "high", label: "高" }
+      ];
+    case "doubaoLite": // 豆包 2.1 Lite（图3）：自动/低/中/高（详情默认显示自动）
+      return [
+        { id: "auto", label: "自动", hint: "默认（模型自行决定思考深度）" },
+        { id: "low", label: "低" },
+        { id: "medium", label: "中" },
+        { id: "high", label: "高" }
+      ];
+    case "effort5": // DeepSeek V4 系（图2/图9）与 Kimi K3.1 系（图6）：低/中/高/极高/最高
+      return [
+        { id: "low", label: "低" },
+        { id: "medium", label: "中", hint: "注入为模型默认深度" },
+        { id: "high", label: "高" },
+        { id: "xhigh", label: "极高", hint: "API 无独立枚举，注入与「高」同档" },
+        { id: "max", label: "最高" }
+      ];
+    case "k323": // Kimi K3.2 Flash（图5）：低/高/最高
+      return [
+        { id: "low", label: "低" },
+        { id: "high", label: "高" },
+        { id: "max", label: "最高" }
+      ];
+    case "glm3": // GLM 5 系（图8/图10）：低/高/最高
+      return [
+        { id: "low", label: "低" },
+        { id: "high", label: "高" },
+        { id: "max", label: "最高", hint: "智谱默认挡" }
+      ];
+    case "qwen4": // Qwen 4 Max / 3.8 Max（图7）：低/高/极高（预算阶梯收尾=不限）
+      return [
+        { id: "low", label: "低", hint: "思考预算 1024", budget: 1024 },
+        { id: "high", label: "高", hint: "思考预算 32768", budget: 32768 },
+        { id: "xhigh", label: "极高", hint: "不设预算上限（交给服务商）", budget: -1 }
+      ];
     case "openai": {
       const m = String(extra || "").toLowerCase();
       const levels = [
@@ -302,6 +392,17 @@ function applyOpenAiThinking(body, context) {
         enabledValue: "enabled",
         effortFor: (c) => (["low", "high", "max"].includes(c) ? c : "")
       });
+    case "deepseek_v4": // v3.57.0 按图五挡（低/中/高/极高/最高）：公开 API 无「中/极高」独立枚举，按能力收敛
+      return INJECTORS.thinking_type_effort(body, choice, levels, {
+        enabledValue: "enabled",
+        effortFor: (c) => ({ low: "low", high: "high", xhigh: "high", max: "max" }[c] || "")
+      });
+    case "doubao_exact": // v3.57.0 豆包 Seed 系按图挡位：低/中/高=enabled、自动=auto、关=disabled
+      if (!hasChoice(levels, choice)) return false;
+      if (choice === "auto") { body.thinking = { type: "auto" }; return true; }
+      return INJECTORS.thinking_type_effort(body, choice, levels, { enabledValue: "enabled" });
+    case "qwen4": // v3.57.0 Qwen 4/3.8 Max 三挡：enable_thinking + 预算阶梯（低 1024/高 32768/极高不限）
+      return INJECTORS.enable_thinking_budget(body, choice, levels);
     case "zhipu":
       return INJECTORS.thinking_type_effort(body, choice, levels, {
         enabledValue: "enabled",
