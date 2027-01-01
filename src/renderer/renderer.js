@@ -1895,8 +1895,10 @@ function normalizeRendererAskOption(option) {
   return "";
 }
 
-/** 选择题卡片构建（云端 ipc 应答 / SSH 近似回发两个通道共用骨架；disabled=历史定格） */
-function buildAskUserCard(payload, disabled, onPick) {
+/** 选择题卡片构建（云端 ipc 应答 / SSH 近似回发两个通道共用骨架；disabled=历史定格）；
+ *  v3.59.0：卡内自带小输入栏（onFreeText=自由回答提交回调）——出题后不必滚回主输入栏，
+ *  就近打字回车直接发；主输入栏回车经 firstActiveAskCard 路由转移到这里再发送 */
+function buildAskUserCard(payload, disabled, onPick, onFreeText) {
   const card = document.createElement("div");
   card.className = "ask-card";
   const label = document.createElement("div");
@@ -1920,11 +1922,30 @@ function buildAskUserCard(payload, disabled, onPick) {
     button.addEventListener("click", () => onPick(card, button, optionText));
     row.append(button);
   }
+  if (typeof onFreeText === "function") {
+    const typedRow = document.createElement("div");
+    typedRow.className = "ask-typed-row";
+    const typed = document.createElement("input");
+    typed.type = "text";
+    typed.className = "ask-typed";
+    typed.placeholder = "或直接输入你的回答，回车发送…";
+    typed.disabled = Boolean(disabled);
+    typed.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.isComposing || event.shiftKey) return;
+      const text = String(typed.value || "").trim();
+      if (!text || card.classList.contains("answered")) return;
+      onFreeText(card, text);
+    });
+    typedRow.append(typed);
+    card.append(typedRow);
+    if (!disabled) activeAskCards.add(card);
+  }
   return card;
 }
 
 /** 点选后的视觉定格（选中高亮 + 其余压暗 + 「已选择」注记） */
 function markAskCardAnswered(card, button, optionText) {
+  activeAskCards.delete(card); // v3.59.0：已作答卡退出活跃集（主输入栏回车恢复正常发送）
   card.classList.add("answered");
   card.querySelectorAll(".ask-option").forEach((other) => {
     other.disabled = true;
@@ -1938,6 +1959,44 @@ function markAskCardAnswered(card, button, optionText) {
   return note;
 }
 
+/** v3.59.0 自由回答的视觉定格（输入栏禁用+「已回答：N」注记；note 可传=云端 stale 后续改写） */
+function markAskCardTyped(card, text, note) {
+  activeAskCards.delete(card);
+  card.classList.add("answered");
+  card.querySelectorAll(".ask-option").forEach((other) => { other.disabled = true; other.classList.add("dim"); });
+  const typed = card.querySelector(".ask-typed");
+  if (typed) typed.disabled = true;
+  if (!note) {
+    note = document.createElement("div");
+    note.className = "ask-picked-note";
+    card.append(note);
+  }
+  note.textContent = `已回答：${text}`;
+  return note;
+}
+
+/** v3.59.0 活跃 ask 卡（未作答且在档）——主输入栏回车路由的判定源 */
+const activeAskCards = new Set();
+
+function firstActiveAskCard() {
+  for (const card of activeAskCards) {
+    if (!document.contains(card)) { activeAskCards.delete(card); continue; } // 切对话后的死引用清理
+    return card;
+  }
+  return null;
+}
+
+/** v3.59.0 主输入栏草稿转移到 ask 卡小输入栏（第一下回车=转移，第二下回车=小栏发送）
+ *  ——用户守则：出题期间想打别的字也会被引到就近回答位，防错发成普通消息 */
+function routeDraftToAskCard(card, draft) {
+  const typed = card.querySelector(".ask-typed");
+  if (!typed || typed.disabled) return false;
+  typed.value = draft;
+  elements.prompt.value = "";
+  typed.focus();
+  return true;
+}
+
 /** 云端选择卡：点选 → IPC ask-user:answer → 工具循环悬等 resolve，AI 拿到选择继续 */
 function renderCloudAskUserCard(item, event) {
   if (!item || item.querySelector(".ask-card")) return;
@@ -1946,6 +2005,19 @@ function renderCloudAskUserCard(item, event) {
     const note = markAskCardAnswered(cardEl, button, optionText);
     try {
       const result = await window.agentChatPro.answerAskUser({ callId: event.callId, label: optionText });
+      if (result && result.ok === false) {
+        note.textContent = "该提问已失效（已超时或任务已停止），请直接输入回复。";
+        note.classList.add("stale");
+      }
+    } catch (error) {
+      note.textContent = `应答失败：${error.message}，请直接输入回复。`;
+      note.classList.add("stale");
+    }
+  }, async (cardEl, text) => {
+    // v3.59.0：自由回答走同一条悬等 IPC——AI 收到的是你打的原文（自定义回答形态）
+    const note = markAskCardTyped(cardEl, text);
+    try {
+      const result = await window.agentChatPro.answerAskUser({ callId: event.callId, label: text });
       if (result && result.ok === false) {
         note.textContent = "该提问已失效（已超时或任务已停止），请直接输入回复。";
         note.classList.add("stale");
@@ -1985,6 +2057,14 @@ function renderSshAskUserCard(item, tool) {
       }
       markAskCardAnswered(cardEl, button, optionText);
       sendMessage(`我选择：${optionText}`);
+    },
+    (cardEl, text) => {
+      if (activeId) {
+        setConnection("任务仍在处理中；请等待结束后再输入回答。", "connected");
+        return;
+      }
+      markAskCardTyped(cardEl, text);
+      sendMessage(text); // v3.59.0：SSH 自由回答同款原文回发
     }
   );
   // 历史消息（定格）一律禁用；进行中任务先禁用防止误点（busy 检查兜底仍保留）
@@ -2283,6 +2363,14 @@ function renderAskBlockCard(item, block, disabled) {
       }
       markAskCardAnswered(cardEl, button, optionText);
       sendMessage(`我选择：${optionText}`);
+    },
+    (cardEl, text) => {
+      if (activeId) {
+        setConnection("任务仍在处理中；请等待结束后再输入回答。", "connected");
+        return;
+      }
+      markAskCardTyped(cardEl, text);
+      sendMessage(text); // v3.59.0：自由回答不包装，原文进话（小输入栏就近发送）
     }
   );
   card.classList.add("ask-conv-card");
@@ -6973,6 +7061,14 @@ elements.prompt.addEventListener("keydown", (event) => {
     return;
   }
   if (event.key === "Enter" && !event.shiftKey) {
+    // v3.59.0：页面上存在未作答 ask 卡且输入栏有草稿 → 第一次回车不发送，
+    // 把草稿+焦点转移到该卡小输入栏（再按一次回车=小栏发送）——回答必经就近位
+    const askCard = firstActiveAskCard();
+    if (askCard && String(elements.prompt.value || "").trim()) {
+      event.preventDefault();
+      routeDraftToAskCard(askCard, String(elements.prompt.value || "").trim());
+      return;
+    }
     // v3.15.6：Enter 与点击发送按钮语义一致——本对话任务进行中不动作（停止走按钮/Esc），
     // 任务属于其他对话时进入 sendMessage 拿到明确提示（不再静默无反应）
     if (!activeId || streamingConversationId !== conversationId) {
@@ -8254,37 +8350,13 @@ window.agentChatPro.getBrandConfig().then(config => {
     openSettings();
   }
   // v3.40.0：首次启动=新手向导（三段分流）；必填检查若已打开设置中心则不叠弹（下次启动再引导）
-  // v3.57.0：AI 服务免责协议先行（独立确认记录 acp-ai-agreement-v1，全量用户含升级老用户只弹
-  // 一次——向导只弹新用户，升级老用户不再进向导，协议面必须独立收口）
+  // v3.59.0：v3.57.0 误加的应用内免责协议弹窗撤除——协议告知回归本源=NSIS 安装向导协议页
+  // （build/license_zh.txt·license_en.txt，装机必经弹一次，见 build/ 与 package.json nsis.license）
   setTimeout(() => {
     if (document.querySelector("#settings-dialog")?.open) return; // 必填检查先开的设置=等下次启动
-    try {
-      if (localStorage.getItem(AI_AGREEMENT_KEY) === "done") { openOnboarding(); return; }
-    } catch { /* 存储不可用=视为未同意照常弹协议 */ }
-    showAiServiceAgreement();
+    openOnboarding();
   }, 1400);
 })();
-
-// ── v3.57.0 AI 服务免责协议（内嵌官方自动密钥的合规面）───────────────
-// 独立 dialog + localStorage 确认记录；「不同意」不关弹窗（状态条提示可稍后再同意），
-// 下次启动重新提示——未同意不落记录=合规面始终在前。
-const AI_AGREEMENT_KEY = "acp-ai-agreement-v1";
-
-function showAiServiceAgreement() {
-  const dialog = document.querySelector("#ai-agreement-dialog");
-  if (!dialog || typeof dialog.showModal !== "function") { openOnboarding(); return; } // DOM 缺失兜底：不挡向导
-  const agree = document.querySelector("#ai-agreement-agree");
-  const decline = document.querySelector("#ai-agreement-decline");
-  if (agree) agree.onclick = () => {
-    try { localStorage.setItem(AI_AGREEMENT_KEY, "done"); } catch { /* 存储不可用=下次启动重弹 */ }
-    dialog.close();
-    openOnboarding();
-  };
-  if (decline) decline.onclick = () => {
-    setConnection("已选择暂不同意的 AI 服务说明：「官方自动」等云端 AI 功能将不可用。可到 设置 → 关于 重新查看，或下次启动时再决定。", "error");
-  };
-  if (!dialog.open) dialog.showModal();
-}
 
 // ── v3.40.0：新手向导（三段分流）──────────────────────────────────────
 // 三段：①新/老用户（老用户直达全功能）②专业/普通（专业人士直达全功能）③普通用户三步引导（选 AI 类型→是否现在配置）

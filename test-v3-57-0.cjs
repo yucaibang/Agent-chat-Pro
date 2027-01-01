@@ -40,6 +40,7 @@ const mainSrc = read("src/main/main.cjs");
 const cloudChatSrc = read("src/main/cloud-chat.cjs");
 const thinkingLevelsSrc = read("src/main/thinking-levels.cjs");
 const indexHtml = read("src/renderer/index.html");
+const stylesSrc = read("src/renderer/styles.css");
 const packageJson = JSON.parse(read("package.json"));
 
 let passed = 0;
@@ -447,19 +448,30 @@ async function runBenchTests() {
     assert.ok(count >= 4, `index.html 应含 ≥4 处「配置设置」（实际 ${count}）`);
   });
 
-  console.log("── B6 AI 服务免责协议（bug③ 合规面）──");
+  console.log("── B6 AI 服务免责协议（bug③；v3.59.0 撤应用内弹窗→回归 NSIS 安装向导协议页）──");
 
-  await test("B6.1 协议弹窗 DOM + 条款 + 确认记录 + 拒绝不落记录语义", () => {
-    assert.ok(indexHtml.includes('id="ai-agreement-dialog"'), "协议 dialog");
-    assert.ok(indexHtml.includes("同意并继续"), "同意按钮");
-    assert.ok(indexHtml.includes("不同意，先休息"), "拒绝按钮");
-    assert.ok(indexHtml.includes("内置密钥为共享资源"), "内置密钥条款说明（风险告知面）");
-    assert.ok(indexHtml.includes("不会自动上传聊天记录"), "本地存储说明条款");
-    assert.ok(rendererSrc.includes('AI_AGREEMENT_KEY = "acp-ai-agreement-v1"'), "确认记录键");
-    assert.ok(rendererSrc.includes("function showAiServiceAgreement"), "触发函数");
-    assert.ok(rendererSrc.includes("showAiServiceAgreement();"), "启动链先行触发");
-    assert.ok(rendererSrc.includes("云端 AI 功能将不可用"), "拒绝态提示（不关弹窗可再想）");
-    assert.ok(rendererSrc.includes("下次启动时再决定"), "拒绝不落记录=下次重弹语义");
+  await test("B6.1 应用内协议面已撤 + 协议文本回归 NSIS 安装向导（build/license 双语在档含新条款）", () => {
+    // v3.59.0 用户纠错：v3.57.0 误把「修改免责协议」做成启动弹窗——协议告知本源=装机必经的 NSIS 协议页
+    assert.ok(!indexHtml.includes("ai-agreement"), "index.html 协议 dialog 应已撤");
+    assert.ok(!rendererSrc.includes("AI_AGREEMENT"), "renderer 协议记录键应已撤");
+    assert.ok(!rendererSrc.includes("showAiServiceAgreement"), "协议触发函数应已撤");
+    assert.ok(!stylesSrc.includes("ai-agreement-list"), "协议样式应已撤");
+    // 启动链还原：向导直达（必填检查短路保留）
+    assert.ok(/document\.querySelector\("#settings-dialog"\)\?\.open\) return;[^\n]*\n\s*openOnboarding\(\);/.test(rendererSrc), "启动 1400ms 链=短路→直接向导");
+    // NSIS 协议页（package.json nsis.license 已在）文本更新：2027-01-01 版含内置密钥条款、
+    // 旧「不内置 AI 模型」表述已零残留
+    const pkg = JSON.parse(read("package.json"));
+    assert.ok(pkg.build?.nsis?.license === "build/license_zh.txt", "nsis.license 指向协议文本");
+    const zh = read("build/license_zh.txt");
+    const en = read("build/license_en.txt");
+    assert.ok(zh.includes("2027-01-01") && en.includes("2027-01-01"), "双语协议版本日期");
+    assert.ok(zh.includes("内置密钥为共享资源") && en.includes("built-in key is a shared resource"), "内置密钥共享资源条款（风险告知面）");
+    assert.ok(zh.includes("请勿刷量滥用") && en.includes("do not abuse it with bulk traffic"), "勿滥用条款");
+    assert.ok(zh.includes("第三方大模型服务商") && en.includes("third-party large-model providers"), "AI 服务第三方声明");
+    assert.ok(zh.includes("不会自动上传聊天记录") && en.includes("never uploads chat records"), "本地存储说明条款");
+    for (const src of [zh, en]) {
+      assert.ok(!src.includes("不内置 AI 模型") && !src.includes("does not include a built-in AI model"), "已不实旧表述应零残留");
+    }
   });
 
   console.log("── B7 rename_conversation 工具（新增④）──");

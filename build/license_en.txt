@@ -1,7 +1,7 @@
 Agent Chat Pro Disclaimer and Terms of Use
 
 
-Version Date: 2026-08-19
+Version Date: 2027-01-01
 
 
 1. Software Nature and Warranty Disclaimer
@@ -13,29 +13,31 @@ Version Date: 2026-08-19
 
 2. User Responsibilities
 
-2.1. This software connects to remote servers via SSH or network tunnels. You must ensure that you have legitimate access rights to any server you connect to.
-2.2. You assume full responsibility for all operations performed through this software, including but not limited to the results of remote command execution.
-2.3. Do not use this software for any purpose that violates applicable local laws and regulations.
+2.1. This software connects via SSH, network tunnels, or cloud AI service APIs. You must ensure that you have legitimate access rights to any server or service you connect to.
+2.2. You assume full responsibility for all operations performed through this software, including the results of remote command execution and the content you submit.
+2.3. You are responsible for your use of inputs and outputs: comply with applicable laws, do not use AI for illegal purposes, and do not submit protected content that is not yours.
+2.4. Do not use this software for any purpose that violates applicable local laws and regulations.
 
 
 3. Network Security Notice
 
 3.1. This software supports both internal (direct SSH) and external (FRP/DERP/P2P/N2N tunnel) connection modes. In external mode, data is transmitted through third-party relays; the developer is not responsible for the security of relay services.
-3.2. Please safeguard your SSH credentials, access passwords, and network configurations. Do not store passwords in untrusted environments.
+3.2. Please safeguard your SSH credentials, access passwords, network configurations, and API keys (encrypted and stored separately in the settings page). Do not store passwords in untrusted environments.
 3.3. For best security, use direct SSH connection mode when on the internal network.
 
 
-4. AI Service Disclaimer
+4. AI Service Disclosure
 
-4.1. This software does not include a built-in AI model; it serves as a remote front-end for AI CLI tools (e.g., Claude Code).
-4.2. AI-generated content may contain errors or biases. Do not treat AI responses as professional advice; verify important decisions independently.
-4.3. The availability, response speed, and accuracy of AI services depend on the remote AI service provider. The developer is not responsible for third-party AI services.
+4.1. AI services are provided by third-party large-model providers (e.g., OpenAI, Zhipu, DeepSeek, Alibaba Cloud). In "Cloud AI" mode, the messages and attachment text you send are transmitted to the corresponding provider for inference; in "SSH / Local" mode, AI is provided by the local CLI engine you configured, and its terms apply.
+4.2. AI-generated content is for reference only and may contain errors or biases. For professional decisions (medical, legal, financial), verify independently before use.
+4.3. The availability, response speed, and accuracy of AI services depend on the corresponding provider. The developer is not responsible for third-party AI services.
+4.4. API keys are managed by you (encrypted and stored separately in the settings page). The official built-in key version works without any key — the built-in key is a shared resource: do not abuse it with bulk traffic or feed it sensitive or private data.
 
 
 5. Privacy Notice
 
 5.1. This software does not collect, upload, or share any user data.
-5.2. Connection configurations and chat records are stored only on your local device.
+5.2. Connection configurations and chat records are stored only on your local device (or a storage directory you designate); the software never uploads chat records automatically.
 5.3. SSH connections are established directly between your device and the target server; the developer's servers are not involved in data transit.
 
 

@@ -315,9 +315,6 @@ body.maximized .window-shell { border-radius: 0; border: 0; box-shadow: none; }
 .resume-item .resume-time { flex: none; color: var(--text-tertiary); font-size: 11px; }
 .resume-empty { padding: 10px 12px; color: var(--text-muted); font-size: 12px; }
 
-/* ── v3.57.0 AI 服务免责协议弹窗 ── */
-.ai-agreement-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; color: var(--text-secondary); font-size: 13px; line-height: 1.7; }
-.ai-agreement-list li strong { color: var(--text-primary); }
 .plain-button { flex: 0 0 auto; border: 0; background: transparent; }
 .connection-state { display: flex; align-items: center; gap: 8px; color: var(--text-tertiary); font-size: 13px; padding: 0 8px; }
 .connection-state i { display: block; width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); }
@@ -1272,6 +1269,12 @@ textarea { resize: vertical; min-height: 60px; }
 .ask-label { font-size: 12px; color: var(--text-secondary); font-weight: 600; }
 .ask-question { font-size: 13px; color: var(--text-primary); line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
 .ask-options { display: flex; flex-direction: column; gap: 6px; }
+/* ── v3.59.0 ask 卡小输入栏：就近自由回答，回车直接发送 ── */
+.ask-typed-row { display: flex; }
+.ask-typed { flex: 1 1 auto; min-width: 0; padding: 7px 10px; border-radius: 8px; border: 1px dashed var(--border-sidebar); background: transparent; color: var(--text-primary); font-size: 12px; line-height: 1.5; }
+.ask-typed::placeholder { color: var(--text-muted); }
+.ask-typed:focus { outline: none; border-color: var(--accent, #4f8ef7); border-style: solid; }
+.ask-typed:disabled { cursor: not-allowed; opacity: .5; }
 .ask-option { text-align: left; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border-sidebar); background: transparent; color: var(--text-primary); font-size: 12px; line-height: 1.5; cursor: pointer; transition: all .12s; }
 .ask-option:hover:not(:disabled) { border-color: var(--accent, #4f8ef7); background: color-mix(in srgb, var(--accent, #4f8ef7) 8%, transparent); }
 .ask-option:disabled { cursor: not-allowed; opacity: .6; }

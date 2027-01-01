@@ -1012,25 +1012,7 @@
     </dialog>
 
     <!-- ── v3.40.0 新手向导（三段分流：老用户/专业人士直达全功能，普通用户进三步引导） ── -->
-    <!-- ── v3.57.0 AI 服务免责协议（内嵌官方自动密钥的合规面；独立确认记录，全量用户只弹一次）── -->
-    <dialog id="ai-agreement-dialog">
-      <div class="dialog-heading"><div><h2>使用前请先了解：AI 服务说明</h2><p>同意后即可开始使用</p></div></div>
-      <section class="onboarding-step" style="max-height:min(52vh,520px);overflow-y:auto">
-        <ol class="ai-agreement-list">
-          <li><strong>AI 服务由第三方大模型服务商提供</strong>（如 OpenAI、智谱、DeepSeek、阿里云等）。你发送的消息与附件文本会传输至相应服务商进行推理处理；选择 SSH / 本机模式时，AI 由你所配置的 CLI 引擎提供服务，条款以对应引擎为准。</li>
-          <li><strong>AI 生成内容仅供参考</strong>，可能存在事实错误或遗漏。涉及医疗、法律、金融等专业决策时，请自行核实后使用。</li>
-          <li><strong>你对输入与输出的使用负责</strong>。请遵守法律法规，不利用 AI 从事违法活动，不投喂不属于你的受保护内容。</li>
-          <li><strong>API 密钥由你自行管理</strong>（设置页独立加密存储）。官方提供内置密钥版本时不填密钥即可用——<strong>内置密钥为共享资源</strong>：请勿刷量滥用、勿投喂敏感或隐私数据；内置密钥的用量与账单风险由软件方承担管理责任。</li>
-          <li><strong>数据存放位置</strong>：你的聊天记录默认保存在本机（或你指定的存储目录），软件不会自动上传聊天记录。</li>
-        </ol>
-        <p style="color:var(--text-muted);font-size:12px">点击「同意并继续」表示你已阅读并同意以上说明。</p>
-      </section>
-      <div class="device-control-actions onboarding-choices" style="justify-content:center">
-        <button type="button" class="primary" id="ai-agreement-agree">✅ 同意并继续</button>
-        <button type="button" class="secondary" id="ai-agreement-decline">不同意，先休息</button>
-      </div>
-    </dialog>
-
+    <!-- ── v3.59.0：v3.57.0 误加的应用内免责协议弹窗撤除，协议告知回归 NSIS 安装向导协议页 ── -->
     <dialog id="onboarding-dialog">
       <div class="dialog-heading"><div><h2>欢迎使用 Agent Chat Pro</h2><p>先花 30 秒告诉我们您的使用方式</p></div></div>
 
