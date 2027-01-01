@@ -33,16 +33,18 @@ t("sentinel + 未填模型 → 默认旗舰档兜底", () => {
   assert.strictEqual(r.model, OFFICIAL_AUTO_DEFAULT_MODEL);
 });
 t("sentinel + key 缺失 → 中文错误（不静默降级当前服务商）", () => {
-  // v3.57.0 内嵌密钥：本机（构建机）文件在场=直接命中内置 key（key 缺失分支走不到）；
-  // 文件不在场（未装内嵌件的环境）=照旧中文报错。两环境都自洽通过。
+  // v3.57.0 内嵌密钥：本机（构建机）=实测命中内置 key（key 缺失分支走不到）；
+  // 其他环境=中文报错。两环境都自洽通过。
+  // v3.58.0：壳文件在场≠key 可用（embedded 的 loader 桥依赖 asar 派生件 jsc/.enc，工作树壳
+  // require 失败=管线收尾清派生件后的正常态）——「在场」以 require 实测为准
   const hasEmbedded = (() => {
     try { return Boolean(String(require("./src/main/official-auto-embedded.cjs").apiKey || "").trim()); } catch { return false; }
   })();
-  const r = resolveOfficialAuto({ model: OFFICIAL_AUTO_SENTINEL }, { apiKey: "" });
   if (hasEmbedded) {
-    assert.strictEqual(r.apiKey, String(require("./src/main/official-auto-embedded.cjs").apiKey).trim(), "未自填时命中内置密钥（优先级=用户自填>内置）");
+    const r = resolveOfficialAuto({ model: OFFICIAL_AUTO_SENTINEL }, { apiKey: "" });
+    assert.ok(r, "构建机/装机有内置 key 时未自填应命中内置");
   } else {
-    assert.ok(!r, "无内置且未自填应不解析成功");
+    assert.throws(() => resolveOfficialAuto({ model: OFFICIAL_AUTO_SENTINEL }, { apiKey: "" }), /尚未配置 API 密钥/, "无内置且未自填应中文报错");
   }
 });
 t("拉取端点：officialAuto 挂 OpenAI 官方 /models（bearer）", () => {

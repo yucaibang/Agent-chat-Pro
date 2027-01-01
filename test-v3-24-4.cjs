@@ -213,7 +213,12 @@ async function runVmSmokeTests() {
     const classes = new Set();
     const children = [];
     return {
-      value: "", checked: false, type: "", placeholder: "", textContent: "", innerHTML: "",
+      value: "", checked: false, type: "", placeholder: "", innerHTML: "",
+      get textContent() { return this._tcText ?? ""; },
+      // v3.58.0：textContent 赋值=清空子节点（真 DOM 语义）——summary 改 icon+textNode 双节点后，
+      // 收敛链（textContent=""+append）依赖此语义换文案，简存属性会残留旧 textNode 假红
+      set textContent(v) { this._tcText = String(v); children.length = 0; },
+
       hidden: false, disabled: false, tagName: "DIV", draggable: false, id: "",
       get className() { return [...classes].join(" "); },
       set className(v) { classes.clear(); for (const part of String(v || "").split(/\s+/)) if (part) classes.add(part); },
@@ -381,6 +386,9 @@ async function runThinkMetaTests() {
     assert.deepStrictEqual(Array.from(sandbox.__acpSmoke.THINK_DEPTH_TIERS.map((t) => t.min)), [15000, 5000, 2000, 500, 0], "档位阈值守卫");
   });
 
+  // v3.58.0：summary 改 icon+textNode 双节点——字数断言走子树聚合 textOf（mock textContent 简存）
+  const textOf = (el) => { const out = []; const walk = (n) => { if (typeof n.textContent === "string") out.push(n.textContent); for (const c of n.children || []) walk(c); }; walk(el); return out.join(""); };
+
   await test("H2 流式增量：建块累计字数+进行中+起止时刻记录", () => {
     const item = getFake("#h2-item");
     sandbox.__acpSmoke.appendThinkingDelta(item, "思考第一段。");
@@ -388,7 +396,7 @@ async function runThinkMetaTests() {
     const block = item.querySelector(".thinking-block");
     assert.ok(block, "应建折叠块");
     assert.strictEqual(block.tagName, "DETAILS");
-    const summary = block.querySelector("summary").textContent;
+    const summary = textOf(block.querySelector("summary"));
     assert.ok(summary.includes("12 字"), `累计字数：${summary}`);
     assert.ok(summary.includes("进行中"), "流式期间显示进行中");
     assert.ok(block.dataset.thinkT0 && block.dataset.thinkT1, "应记录起止时刻");
@@ -401,17 +409,17 @@ async function runThinkMetaTests() {
     const block = item.querySelector(".thinking-block");
     block.dataset.thinkT1 = String(Number(block.dataset.thinkT0) + 8300);
     sandbox.__acpSmoke.finalizeThinkingSummary(item);
-    const text = item.querySelector(".thinking-block").querySelector("summary").textContent;
+    const text = textOf(item.querySelector(".thinking-block").querySelector("summary"));
     assert.ok(!text.includes("进行中"), "定稿后不应有进行中");
     assert.ok(text.includes("⏱ 8.3s"), `应含耗时：${text}`);
-    assert.ok(text.includes("🧠 little thinking"), "5 字应最低档");
+    assert.ok(text.includes("little thinking"), "5 字应最低档（v3.58.0 🧠 随图标化消失）");
     assert.ok(text.includes("5 字"), "字数保留");
   });
 
   await test("H4 静态重放：字数+程度在册、无耗时段与进行中", () => {
     const item = getFake("#h4-item");
     sandbox.__acpSmoke.renderStaticThinking(item, "落库的历史思考文本九个字哦");
-    const text = item.querySelector(".thinking-block").querySelector("summary").textContent;
+    const text = textOf(item.querySelector(".thinking-block").querySelector("summary"));
     assert.ok(text.includes("13 字"), `字数：${text}`);
     assert.ok(text.includes("thinking"), "程度标签在册");
     assert.ok(!text.includes("⏱"), "落库无耗时段");
@@ -421,7 +429,7 @@ async function runThinkMetaTests() {
   await test("H5 大字数最高档 + 空白思考不渲染", () => {
     const item = getFake("#h5-item");
     sandbox.__acpSmoke.renderStaticThinking(item, "云".repeat(20000));
-    const text = item.querySelector(".thinking-block").querySelector("summary").textContent;
+    const text = textOf(item.querySelector(".thinking-block").querySelector("summary"));
     assert.ok(text.includes("thinking continuously"), "2 万字应最高档");
     const empty = getFake("#h5-empty");
     sandbox.__acpSmoke.renderStaticThinking(empty, "   ");

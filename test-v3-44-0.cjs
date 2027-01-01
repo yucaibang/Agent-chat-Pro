@@ -506,7 +506,12 @@ const mkRuntime = () => {
     const children = [];
     let innerHTMLValue = "";
     return {
-      value: "", checked: false, type: "", placeholder: "", textContent: "",
+      value: "", checked: false, type: "", placeholder: "", innerHTML: "",
+      get textContent() { return this._tcText ?? ""; },
+      // v3.58.0：textContent 赋值=清空子节点（真 DOM 语义）——summary 改 icon+textNode 双节点后，
+      // 收敛链（textContent=""+append）依赖此语义换文案，简存属性会残留旧 textNode 假红
+      set textContent(v) { this._tcText = String(v); children.length = 0; },
+
       // innerHTML 赋值清空 children（真实 DOM 语义：replace all）——About 更新流「innerHTML="" 再 append」
       // 的重置依赖此行为；v3.24.4 假 DOM 保真升级先例（空串赋值清空，带标记串不做解析）
       get innerHTML() { return innerHTMLValue; },
@@ -673,13 +678,16 @@ async function runVmSmokeTests() {
     assert.strictEqual(c, "auto", "空值回 auto");
   });
 
+  // v3.58.0：下载/安装按钮改 icon+textNode 双节点——按钮文案查找走子树聚合 textOf（原 ⬇️ 前缀随 SVG 化消失）
+  const textOf = (el) => { const out = []; const walk = (n) => { if (typeof n.textContent === "string") out.push(n.textContent); for (const c of n.children || []) walk(c); }; walk(el); return out.join(""); };
+
   await test("C4. 点击「检测更新」→ update 态渲染下载按钮；unreachable 态逐行 attempts", async () => {
     methodMocks.checkUpdate = async () => ({ status: "update", currentVersion: "3.44.0", remoteVersion: "v3.45.0", sourceId: "gitcode", asset: { name: "Agent Chat Pro-3.45.0-Setup.exe", url: "http://x/n.exe", size: 10 }, sumsAsset: null, sources: [], attempts: [] });
     await rt.getFake("#about-check-update")._listeners.click();
     const status = rt.getFake("#about-update-status");
     assert.ok(status.children.some((el) => String(el.textContent).includes("发现新版本")), "update 态应有发现新版本行");
-    const dl = status.children.filter((el) => String(el.textContent) === "⬇️ 下载并安装");
-    assert.strictEqual(dl.length, 1, "应有下载并安装按钮");
+    const dl = status.children.filter((el) => textOf(el) === "下载并安装");
+    assert.strictEqual(dl.length, 1, "应有下载并安装按钮（v3.58.0 图标化后前缀消失）");
     assert.ok(typeof dl[0]._listeners.click === "function", "下载按钮应挂点击");
 
     methodMocks.checkUpdate = async () => ({ status: "unreachable", currentVersion: "3.44.0", remoteVersion: null, sourceId: null, asset: null, sumsAsset: null, sources: [{ sourceId: "gitcode", label: "GitCode", error: "release: HTTP 502" }], attempts: ["gitcode: release: HTTP 502"] });
@@ -694,7 +702,7 @@ async function runVmSmokeTests() {
     methodMocks.downloadUpdate = async () => { downloadCalls++; await new Promise((r) => setTimeout(r, 5)); return { installChoice: "later", file: "C:\\x\\Setup.exe", verifiedWith: "manifest", size: 10, hash: "ab" }; };
     await rt.getFake("#about-check-update")._listeners.click();
     const status = rt.getFake("#about-update-status");
-    const dl = status.children.filter((el) => String(el.textContent) === "⬇️ 下载并安装");
+    const dl = status.children.filter((el) => textOf(el) === "下载并安装");
     // 双击并发：第一击在 await downloadUpdate 前同步置 in-flight（真实时序：handler 同步段先跑完）
     dl[0]._listeners.click();
     dl[0]._listeners.click();
@@ -702,7 +710,7 @@ async function runVmSmokeTests() {
     await new Promise((r) => setTimeout(r, 10));
     assert.strictEqual(downloadCalls, 1, "双击并发只应落一次下载调用（in-flight 闸）");
     assert.ok(status.children.some((el) => String(el.textContent).includes("安装包已就绪")), "later 态应渲染就绪行");
-    assert.ok(status.children.some((el) => String(el.textContent).includes("立即安装")), "应渲染「立即安装」兜底按钮（弹窗被关后的入口）");
+    assert.ok(status.children.some((el) => textOf(el).includes("立即安装")), "应渲染「立即安装」兜底按钮（弹窗被关后的入口）");
   });
 
   await test("C6. 进度分发：main update:event progress → 状态行走百分比；非 progress 载荷忽略", async () => {
@@ -712,7 +720,7 @@ async function runVmSmokeTests() {
     methodMocks.downloadUpdate = () => { downloadsNow++; return new Promise((resolve) => { resolveDownload = resolve; }); };
     await rt.getFake("#about-check-update")._listeners.click();
     const status = rt.getFake("#about-update-status");
-    const dl = status.children.filter((el) => String(el.textContent) === "⬇️ 下载并安装");
+    const dl = status.children.filter((el) => textOf(el) === "下载并安装");
     assert.strictEqual(dl.length, 1, "更新态下载按钮在场");
     dl[0]._listeners.click(); // 进入下载中（promise 悬等状态供进度分发断言）
     const progressLine = status.children[0];

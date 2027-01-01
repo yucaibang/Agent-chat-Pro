@@ -25,6 +25,10 @@ if (!OBFUSCATE_FILES) {
 }
 // 冒烟范围=主进程 medium 名单（renderer 是渲染进程模块，需真实 DOM——由 test-* 的 vm 假 DOM 冒烟覆盖）
 const TARGETS = OBFUSCATE_FILES.medium;
+// v3.58.0：密钥面单列豁免——official-auto-embedded 的 loader 桥（jsc→特征判→.enc 解密）只在
+// asar 装机态成立，工作树必然「Cannot find module '.jsc'」重抛（设计如此，包破损须炸）；
+// 该模块正确性由 test-official-auto.cjs 双环境断言覆盖，冒烟 require 它无增量价值只添必然红
+const SMOKE_SKIP = new Set(["main/official-auto-embedded.cjs"]);
 
 // ── electron mock：whenReady 永挂（异步初始化不展开，只验顶层同步求值） ──
 const silent = () => {};
@@ -92,6 +96,10 @@ const failures = [];
 
 console.log("🧪 混淆后主进程模块加载冒烟（v3.21.1）...");
 for (const rel of TARGETS) {
+  if (SMOKE_SKIP.has(rel)) {
+    console.log(`  ⚠ 跳过（密钥面单列，test-official-auto 覆盖）: ${rel}`);
+    continue;
+  }
   const full = path.join(PROJECT_ROOT, "src", rel);
   if (!fs.existsSync(full)) {
     console.log(`  ⚠ 跳过（不存在）: ${rel}`);

@@ -192,7 +192,7 @@ async function main() {
       "(await window.agentChatPro.getEdition?.()) || editionState",
       "senderType: viaBridge ? \"cloud-ai\" : \"\"",
       "meta.senderType === \"cloud-ai\"",
-      "🤖 云端AI发送 · 非用户本人"
+      "云端AI发送 · 非用户本人"
     ]) {
       assert.ok(rendererSrc.includes(snippet), `片段在场: ${snippet.slice(0, 48)}…`);
     }
@@ -724,7 +724,7 @@ async function main() {
     // 假 DOM 不聚合父级 textContent——按结构读
     const head = card.children[0];
     assert_.strictEqual(head.children.length, 1, "卡头一枚标签");
-    assert_.ok(String(head.children[0].textContent).includes("等待放行"), "卡头标签文案");
+    assert_.ok(String(head.children[0].innerHTML).includes("等待放行"), "卡头标签文案（v3.58.0 icon 化后走 innerHTML 拼接形态）");
     assert_.ok(String(card.children[1].textContent).includes("帮我看看 NAS 状态"), "消息全文");
     assert_.ok(String(card.children[2].textContent).includes("2026-01-01"), "meta 时间");
     const actions = card.children[3];
@@ -745,7 +745,10 @@ async function main() {
     const assert_ = require("assert");
     const item = sandbox.addMessage("user", "来自云端的问题", { senderType: "cloud-ai" });
     assert_.ok(String(item.children[0].className).includes("cloudai-badge"), "徽章类名");
-    assert_.strictEqual(item.children[0].textContent, "🤖 云端AI发送 · 非用户本人", "徽章文案");
+    // v3.58.0 观感线：🤖→内联 SVG（徽章 innerHTML=svg+文案，textContent 聚合不再含 emoji 本体）
+    assert_.ok(String(item.children[0].innerHTML).includes("<svg"), "徽章图标 SVG 形态");
+    // v3.58.0：徽章=innerHTML 拼接（svg+文案全常量）——mock 简存 innerHTML，文案断言走 innerHTML
+    assert_.ok(String(item.children[0].innerHTML).includes("云端AI发送 · 非用户本人"), "徽章文案（innerHTML 拼接形态）");
     assert_.ok(String(item.children[1].textContent).includes("来自云端的问题"), "正文在场");
     const plain = sandbox.addMessage("user", "用户本人消息", {});
     assert_.ok(String(plain.children[0].className).includes("message-content"), "普通消息无徽章");

@@ -164,10 +164,12 @@ async function runRendererTests() {
     assert.ok(rendererSrc.includes("const modeLabel = activeId ? streamingConnectionMode : currentConnectionMode;"), "connection 事件文案未用发起时模式");
   });
   // 功能2：模式图标 + 切对话联动
-  await test("模式图标映射：ssh=🖥️ cloud=☁️ local=💻", () => {
-    assert.ok(rendererSrc.includes('ssh: "🖥️"'), "缺 ssh 图标");
-    assert.ok(rendererSrc.includes('cloud: "☁️"'), "缺 cloud 图标");
-    assert.ok(rendererSrc.includes('local: "💻"'), "缺 local 图标");
+  // v3.58.0 观感线：模式图标 emoji→uiIcon key 三值（渲染层 badge.innerHTML=uiIcon(modeIcon)）
+  await test("模式图标映射：ssh=mode-ssh cloud=mode-cloud local=mode-local（v3.58.0 SVG 化）", () => {
+    assert.ok(rendererSrc.includes('ssh: "mode-ssh"'), "缺 ssh 图标 key");
+    assert.ok(rendererSrc.includes('cloud: "mode-cloud"'), "缺 cloud 图标 key");
+    assert.ok(rendererSrc.includes('local: "mode-local"'), "缺 local 图标 key");
+    assert.ok((rendererSrc.match(/badge\.innerHTML = uiIcon\(modeIcon, 13\);/g) || []).length === 3, "徽章渲染链应 3 处");
   });
   await test("历史列表标题后追加模式徽标（conversation-mode-icon）", () => {
     assert.ok(rendererSrc.includes('badge.className = "conversation-mode-icon"'), "列表未加模式徽标");

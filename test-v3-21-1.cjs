@@ -95,7 +95,9 @@ async function main() {
     const registered = new Set((obfList.match(/"main\/[a-z0-9/._-]+\.cjs"/g) || []).map(s => s.slice(1, -1)));
     const covered = new Set((out.match(/✓ (main\/[a-z0-9/._-]+\.cjs)/g) || []).map(s => s.slice(2)));
     for (const mod of covered) assert.ok(registered.has(mod), `冒烟覆盖 ${mod} 未登记混淆名单（漏登=构建不混淆，红）`);
-    assert.ok(covered.size === registered.size - 1 && registered.has("main/preload.cjs"), `冒烟数 ${covered.size} 应=名单数 ${registered.size}−1（preload 单列不进主进程冒烟；新增主进程模块必须登记+进冒烟）`);
+    // v3.58.0：−2（两个密钥/渲染单列——preload 渲染面不进主进程冒烟；official-auto-embedded 密钥面
+    // loader 桥依赖 asar 装机态、工作树必然重抛，由 test-official-auto 双环境断言覆盖，冒烟豁免单列）
+    assert.ok(covered.size === registered.size - 2 && registered.has("main/preload.cjs"), `冒烟数 ${covered.size} 应=名单数 ${registered.size}−2（preload+official-auto-embedded 两个单列；新增主进程模块必须登记+进冒烟）`);
   });
 
   console.log("\n=== E. 历史 v3.21 功能测试 ===");

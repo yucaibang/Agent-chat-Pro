@@ -773,7 +773,12 @@ async function runVmSmokeTests() {
     const children = [];
     const listeners = {};
     return {
-      value: "", checked: false, type: "", placeholder: "", textContent: "", innerHTML: "",
+      value: "", checked: false, type: "", placeholder: "", innerHTML: "",
+      get textContent() { return this._tcText ?? ""; },
+      // v3.58.0：textContent 赋值=清空子节点（真 DOM 语义）——summary 改 icon+textNode 双节点后，
+      // 收敛链（textContent=""+append）依赖此语义换文案，简存属性会残留旧 textNode 假红
+      set textContent(v) { this._tcText = String(v); children.length = 0; },
+
       hidden: false, disabled: false, tagName: "DIV", draggable: false, id: "",
       // classList 与 className 同源（classes 集合派生，双向一致）
       get className() { return [...classes].join(" "); },
@@ -902,12 +907,19 @@ async function runVmSmokeTests() {
     assert.ok(sandbox.__acpSmoke, "求值后应挂 __acpSmoke");
   });
 
+  // v3.58.0：summary 改 icon span+textNode 双节点后，mock 的 textContent 简存属性不再承担聚合——
+  // 字数/文案断言统一走子树聚合 textOf（真实浏览器 textContent 本就聚合，此 helper 是 mock 差距补齐）
+  const textOf = (el) => { const out = []; const walk = (n) => { if (typeof n.textContent === "string") out.push(n.textContent); for (const c of n.children || []) walk(c); }; walk(el); return out.join(""); };
+
   await test("F2 思考折叠块：details + summary + body 结构", () => {
     const item = getFake("#f2-item");
     const block = sandbox.__acpSmoke.ensureThinkingBlock(item);
     assert.strictEqual(block.className, "thinking-block");
     assert.strictEqual(block.tagName, "DETAILS");
-    assert.strictEqual(block.children[0].textContent, "💭 思考过程");
+    // v3.58.0 观感线：💭→内联 SVG（summary=lini-hold 包 svg+纯文字，textContent 聚合不再含 emoji）
+    assert.ok(String(block.children[0].children?.[0]?.className).includes("lini-hold"), "思考标题图标包裹层");
+    assert.ok(String(block.children[0].children?.[0]?.innerHTML).includes("<svg"), "图标 SVG 形态");
+    assert.ok(textOf(block.children[0]).includes("思考过程"), "标题文案在场（纯文字）");
     assert.ok(block.children[1].className === "thinking-body");
   });
 
@@ -918,7 +930,7 @@ async function runVmSmokeTests() {
     const block = item.querySelector(".thinking-block");
     const bodyText = block.querySelector(".thinking-body").textContent;
     assert.strictEqual(bodyText, "第一步推演。续上，第二步。", `实际正文：${JSON.stringify(bodyText)}（len ${bodyText.length}）`);
-    assert.ok(block.querySelector("summary").textContent.includes("13 字"), `应含字数：${block.querySelector("summary").textContent}`);
+    assert.ok(textOf(block.querySelector("summary")).includes("13 字"), `应含字数：${textOf(block.querySelector("summary"))}`);
   });
 
   await test("F4 空思考增量不建块（无文本零副作用）", () => {
@@ -932,8 +944,8 @@ async function runVmSmokeTests() {
     sandbox.__acpSmoke.renderStaticThinking(item, "落库的思考文本");
     const block = item.querySelector(".thinking-block");
     assert.ok(block, "有思考时应有折叠块");
-    assert.ok(block.querySelector("summary").textContent.includes("7 字"), "定稿标题应含字数且无进行中字样");
-    assert.ok(!block.querySelector("summary").textContent.includes("进行中"));
+    assert.ok(textOf(block.querySelector("summary")).includes("7 字"), "定稿标题应含字数且无进行中字样");
+    assert.ok(!textOf(block.querySelector("summary")).includes("进行中"));
     const empty = getFake("#f5-empty");
     sandbox.__acpSmoke.renderStaticThinking(empty, "");
     assert.ok(!empty.querySelector(".thinking-block"), "空思考不渲染");
@@ -971,8 +983,8 @@ async function runVmSmokeTests() {
     sandbox.__acpSmoke.appendThinkingDelta(item, "终态前的思考。");
     sandbox.__acpSmoke.finalizeThinkingSummary(item);
     const block = item.querySelector(".thinking-block");
-    assert.ok(!block.querySelector("summary").textContent.includes("进行中"), "进行中应收敛");
-    assert.ok(block.querySelector("summary").textContent.includes("7 字"));
+    assert.ok(!textOf(block.querySelector("summary")).includes("进行中"), "进行中应收敛");
+    assert.ok(textOf(block.querySelector("summary")).includes("7 字"));
   });
 }
 

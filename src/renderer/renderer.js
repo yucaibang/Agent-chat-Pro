@@ -88,8 +88,44 @@ let editionState = {
   gates: { deviceLink: true, printLink: true, localEngines: true, easterEgg: true, agentBridge: false, cloudChat: true, cacheClean: true, signalLights: true }
 };
 
-// v3.15.0 功能2：历史列表模式图标（对话的 lastConnectionMode → 标题后徽标）
-const CONVERSATION_MODE_ICONS = { ssh: "🖥️", cloud: "☁️", local: "💻" };
+/* ── v3.58.0 观感线（群友建议「拿 svg 矢量图会好很多」）：A 类结构图标 emoji→内联线性 SVG ──
+ * 承 v3.56.0 lini 体系：16 视窗 / stroke 1.5 / 圆角笔端 / currentColor，单色描边随文字变色；
+ * 图标作为字符串打进页面=零网络请求（Hecker 的性能顾虑只适用于外部 svg 文件请求，内联方案不适用）。
+ * 只收结构图标（模式徽章/菜单/思考区/附件 chip/+号菜单/快捷面板段标/更新按钮/品牌徽章）；
+ * 状态符号（✅⚠ℹ❌⏱⬇ 状态行）与文案/日志/注释里的 emoji 不在本轮边界。 */
+const UI_ICON_PATHS = {
+  "mode-ssh": '<rect x="2.2" y="2.6" width="11.6" height="8.2" rx="1.5"/><path d="M8 10.8v2.6"/><path d="M5.6 13.4h4.8"/>',
+  "mode-cloud": '<path d="M11.67 12.67H6a4.67 4.67 0 1 1 4.47-6h1.19a3 3 0 1 1 0 6Z"/>',
+  "mode-local": '<rect x="2.4" y="3" width="11.2" height="7.6" rx="1.4"/><path d="M1.6 13h12.8"/>',
+  robot: '<path d="M8 5.3V2.7H5.3"/><rect x="2.7" y="5.3" width="10.6" height="8" rx="1.4"/><path d="M1.3 9.3h1.4"/><path d="M13.3 9.3h1.4"/><path d="M10 8.7v1.3"/><path d="M6 8.7V10"/>',
+  think: '<path d="m8 2-1.27 3.87a1.33 1.33 0 0 1-.85.85L2 8l3.87 1.27a1.33 1.33 0 0 1 .85.85L8 14l1.27-3.87a1.33 1.33 0 0 1 .85-.85L14 8l-3.87-1.27a1.33 1.33 0 0 1-.85-.85L8 2Z"/>',
+  attach: '<path d="M10.7 4.3 5.3 9.7a2.2 2.2 0 0 0 3.1 3.1l5-5a3.3 3.3 0 0 0-4.7-4.7L3.9 7.9a4.4 4.4 0 0 0 6.2 6.2l4.6-4.6"/>',
+  archive: '<rect x="1.8" y="2.4" width="12.4" height="3.2" rx=".9"/><path d="M3 5.6v6.8a1.4 1.4 0 0 0 1.4 1.4h7.2a1.4 1.4 0 0 0 1.4-1.4V5.6"/><path d="M6.4 8.6h3.2"/>',
+  pin: '<path d="M8 10.6H4.9l1.5-2.2V5h3.2v3.4l1.5 2.2Z"/><path d="M8 10.6v3.4"/>',
+  bolt: '<path d="M8.8 1.5 3.5 9h3.4l-.7 5.5L11.5 7H8.1Z"/>',
+  skill: '<rect x="2.2" y="9.2" width="5" height="4.4" rx="1.1"/><rect x="8.8" y="9.2" width="5" height="4.4" rx="1.1"/><rect x="5.5" y="2.4" width="5" height="4.4" rx="1.1"/>',
+  resume: '<path d="M6 9.33 2.67 6 6 2.67"/><path d="M13.33 13.33V8.67A2.67 2.67 0 0 0 10.67 6H2.67"/>',
+  install: '<path d="M14 10.3v2.2a1.4 1.4 0 0 1-1.4 1.4H3.4A1.4 1.4 0 0 1 2 12.5v-2.2"/><path d="m5 7.3 3 3 3-3"/><path d="M8 10.3v-8"/>',
+  timer: '<circle cx="8" cy="8" r="5.8"/><path d="M8 4.6V8l2.4 1.5"/>',
+  pencil: '<path d="m10.3 2.6 3.1 3.1-8.6 8.6-3.4.3.3-3.4 8.6-8.6Z"/>'
+};
+
+/** v3.58.0：内联线性 SVG 图标 helper（跟随文字色；textContent 不可渲染 SVG，凡 svg 一律挂 innerHTML） */
+function uiIcon(name, size = 14) {
+  return `<svg class="lini" viewBox="0 0 16 16" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${UI_ICON_PATHS[name] || ""}</svg>`;
+}
+
+/** v3.58.0：icon + 文字 的按钮/标签结构（svg 走 span.innerHTML，文字保持 textNode——用户数据不进 innerHTML） */
+function appendLabeledIcon(element, iconName, text, size = 14) {
+  const icon = document.createElement("span");
+  icon.className = "lini-hold";
+  icon.innerHTML = uiIcon(iconName, size);
+  element.append(icon, document.createTextNode(text));
+  return element;
+}
+
+// v3.15.0 功能2：历史列表模式图标（对话的 lastConnectionMode → 标题后徽标；v3.58.0 emoji→内联 SVG）
+const CONVERSATION_MODE_ICONS = { ssh: "mode-ssh", cloud: "mode-cloud", local: "mode-local" };
 const CONVERSATION_MODE_LABELS = { ssh: "SSH 远程", cloud: "云端 AI", local: "本机" };
 
 // ── v3.35.6 工作区切换器（多 AI 对话（工作）· UI 重构需求）──
@@ -1005,7 +1041,7 @@ function addMessage(kind, text = "", meta = {}) {
   if (meta.senderType === "cloud-ai") {
     const badge = document.createElement("div");
     badge.className = "cloudai-badge";
-    badge.textContent = "🤖 云端AI发送 · 非用户本人";
+    badge.innerHTML = uiIcon("robot", 13) + " 云端AI发送 · 非用户本人"; // v3.58.0：emoji→内联 SVG（全常量文案）
     item.append(badge);
   }
   const content = document.createElement("div");
@@ -1140,7 +1176,8 @@ function ensureThinkingBlock(item) {
     block = document.createElement("details");
     block.className = "thinking-block";
     const summary = document.createElement("summary");
-    summary.textContent = "💭 思考过程";
+    summary.textContent = "";
+    appendLabeledIcon(summary, "think", "思考过程"); // v3.58.0：💭→内联 SVG
     const body = document.createElement("div");
     body.className = "thinking-body";
     block.append(summary, body);
@@ -1158,7 +1195,9 @@ function appendThinkingDelta(item, text) {
   const now = performance.now();
   if (!block.dataset.thinkT0) block.dataset.thinkT0 = String(now);
   block.dataset.thinkT1 = String(now);
-  block.querySelector("summary").textContent = `💭 思考过程（${body.textContent.length} 字 · 进行中…）`;
+  const deltaSummary = block.querySelector("summary");
+  deltaSummary.textContent = "";
+  appendLabeledIcon(deltaSummary, "think", `思考过程（${body.textContent.length} 字 · 进行中…）`); // v3.58.0：💭→内联 SVG
   if (isNearBottom()) elements.messages.scrollTop = elements.messages.scrollHeight;
 }
 
@@ -1169,7 +1208,10 @@ function renderStaticThinking(item, thinking) {
   const block = ensureThinkingBlock(item);
   const body = block.querySelector(".thinking-body");
   body.textContent = value;
-  block.querySelector("summary").textContent = `💭 思考过程（${value.length} 字 · 🧠 ${thinkDepthLabel(value.length)}）`;
+  const staticSummary = block.querySelector("summary");
+  staticSummary.textContent = "";
+  // v3.58.0：💭🧠→内联 SVG + 纯文字（深度词去图标不丢语义）
+  appendLabeledIcon(staticSummary, "think", `思考过程（${value.length} 字 · ${thinkDepthLabel(value.length)}）`);
 }
 
 /** turn 终态：把「进行中…」字样收敛为定稿计数 + v3.24.5 元信息（⏱ 耗时=首末思考增量时窗差，一位小数；无时间数据时省略耗时段） */
@@ -1184,7 +1226,9 @@ function finalizeThinkingSummary(item) {
   const t1 = Number(block.dataset.thinkT1);
   const secs = Number.isFinite(t0) && Number.isFinite(t1) && t1 >= t0 ? Number(((t1 - t0) / 1000).toFixed(1)) : null;
   const elapsed = secs !== null ? ` · ⏱ ${secs}s` : "";
-  block.querySelector("summary").textContent = `💭 思考过程（${words} 字${elapsed} · 🧠 ${thinkDepthLabel(words)}）`;
+  const finalSummary = block.querySelector("summary");
+  finalSummary.textContent = "";
+  appendLabeledIcon(finalSummary, "think", `思考过程（${words} 字${elapsed} · ${thinkDepthLabel(words)}）`); // v3.58.0：💭🧠→SVG（⏱ 属状态符号，本轮边界外）
 }
 
 /* ── v3.24.6 开发面板（右侧实时观察 AI 编辑中的文件；三模式共用工具事件流） ── */
@@ -1419,7 +1463,7 @@ function ideBuildRows(rel, depth) {
       const renameBtn = document.createElement("button");
       renameBtn.type = "button";
       renameBtn.className = "tree-act";
-      renameBtn.textContent = "✏️";
+      renameBtn.innerHTML = uiIcon("pencil", 13); // v3.58.0：emoji→内联 SVG
       renameBtn.title = "重命名/移动文件";
       if (!entry.size) renameBtn.style.marginLeft = "auto"; // 无 size 时承担推右
       renameBtn.addEventListener("click", (event) => {
@@ -2252,9 +2296,10 @@ function renderAskBlockCard(item, block, disabled) {
  * 容错：块体首选 JSON（{kind,name,content}），失败退 key: value 行式。 */
 
 const SKILL_KIND_META = {
-  skill: { label: "技能", icon: "🧩" },
-  shortcut: { label: "口令", icon: "⚡" },
-  preference: { label: "判断词汇", icon: "📌" }
+  // v3.58.0：emoji→uiIcon key（渲染层 appendLabeledIcon 出 SVG）
+  skill: { label: "技能", iconKey: "skill" },
+  shortcut: { label: "口令", iconKey: "bolt" },
+  preference: { label: "判断词汇", iconKey: "pin" }
 };
 
 function extractSkillBlocks(text) {
@@ -2293,7 +2338,8 @@ function renderSkillBlockCard(item, block, disabled) {
   card.className = "ask-card skill-conv-card";
   const label = document.createElement("div");
   label.className = "ask-label";
-  label.textContent = `${meta.icon} AI 建议沉淀为「${meta.label}」（确认后存入技能库）`;
+  label.textContent = "";
+  appendLabeledIcon(label, meta.iconKey, `AI 建议沉淀为「${meta.label}」（确认后存入技能库）`); // v3.58.0：emoji→SVG
   const nameEl = document.createElement("div");
   nameEl.className = "ask-question";
   nameEl.textContent = block.name;
@@ -2525,13 +2571,13 @@ function renderSentAttachments(item, files = [], names = []) {
         list.append(image);
       }
       const chip = document.createElement("span");
-      chip.textContent = `📎 ${file.name}`;
+      appendLabeledIcon(chip, "attach", file.name); // v3.58.0：📎→SVG（文件名走 textNode 不进 innerHTML）
       list.append(chip);
     });
   } else {
     names.forEach((name) => {
       const chip = document.createElement("span");
-      chip.textContent = `📎 ${name}`;
+      appendLabeledIcon(chip, "attach", name); // v3.58.0：📎→SVG
       list.append(chip);
     });
   }
@@ -2575,7 +2621,7 @@ async function refreshConversationList() {
       if (modeIcon) {
         const badge = document.createElement("span");
         badge.className = "conversation-mode-icon";
-        badge.textContent = modeIcon;
+        badge.innerHTML = uiIcon(modeIcon, 13); // v3.58.0：emoji→内联 SVG（常量描边图标，无用户数据）
         badge.title = `此对话使用${CONVERSATION_MODE_LABELS[conv.lastConnectionMode]}模式`;
         button.append(badge);
       }
@@ -2619,13 +2665,15 @@ async function refreshConversationList() {
       button.className = "conversation-item";
       const titleSpan = document.createElement("span");
       titleSpan.className = "conversation-title";
-      titleSpan.textContent = isArchived ? `📦 ${conversation.title}` : conversation.title;
+      titleSpan.textContent = conversation.title;
+      // v3.58.0：📦 前缀→archive SVG 徽标（前置标题；抽屉标题已示「已归档」，行内只留图标不重复词）
+      if (isArchived) { const archMark = document.createElement("span"); archMark.className = "conversation-mode-icon"; archMark.innerHTML = uiIcon("archive", 13); archMark.title = "已归档对话"; button.prepend(archMark); }
       button.append(titleSpan);
       const modeIcon = CONVERSATION_MODE_ICONS[conversation.lastConnectionMode];
       if (modeIcon) {
         const badge = document.createElement("span");
         badge.className = "conversation-mode-icon";
-        badge.textContent = modeIcon;
+        badge.innerHTML = uiIcon(modeIcon, 13); // v3.58.0：emoji→内联 SVG（常量描边图标，无用户数据）
         badge.title = `此对话使用${CONVERSATION_MODE_LABELS[conversation.lastConnectionMode]}模式`;
         button.append(badge);
       }
@@ -2651,7 +2699,8 @@ async function refreshConversationList() {
       const archiveBlock = document.createElement("details");
       archiveBlock.className = "conversation-archive-block";
       const summary = document.createElement("summary");
-      summary.textContent = `🗂 已归档（${archivedConversations.length}）`;
+      summary.textContent = "";
+      appendLabeledIcon(summary, "archive", `已归档（${archivedConversations.length}）`); // v3.58.0：🗂→SVG
       archiveBlock.append(summary);
       archivedConversations.forEach((conversation) => appendRow(archiveBlock, conversation, true));
       elements.conversationList.append(archiveBlock);
@@ -2681,7 +2730,8 @@ function showConversationMenu(event, conversation) {
   // v3.57.0（用户令「历史对话选项可置顶、归档」）：置顶——主进程管线（pinned 字段 +
   // listConversations 置顶优先排序）v3.53.0 起已在通，本轮只补菜单按钮出口
   const pin = document.createElement("button");
-  pin.textContent = conversation.pinned ? "📌 取消置顶" : "📌 置顶";
+  pin.textContent = "";
+  appendLabeledIcon(pin, "pin", conversation.pinned ? "取消置顶" : "置顶"); // v3.58.0：📌→SVG
   pin.addEventListener("click", async () => {
     try { await window.agentChatPro.setConversationPinned(conversation.id, !conversation.pinned); await refreshConversationList(); }
     catch (error) { alert(error.message); }
@@ -2696,7 +2746,8 @@ function showConversationMenu(event, conversation) {
   // v3.57.0 对话级归档（archived 管线）——与「打开存档」（archiveFile 压缩历史档案）是两回事：
   // 归档只影响历史面板呈现（折进「已归档」折叠区），不动任何消息与档案文件
   const archiveToggle = document.createElement("button");
-  archiveToggle.textContent = conversation.archived ? "📦 取消归档" : "📦 归档";
+  archiveToggle.textContent = "";
+  appendLabeledIcon(archiveToggle, "archive", conversation.archived ? "取消归档" : "归档"); // v3.58.0：📦→SVG
   archiveToggle.addEventListener("click", async () => {
     try { await window.agentChatPro.setConversationArchived(conversation.id, !conversation.archived); await refreshConversationList(); }
     catch (error) { alert(error.message); }
@@ -3467,7 +3518,7 @@ function renderAttachments() {
     const chip = document.createElement("div");
     chip.className = "attachment-chip";
     const name = document.createElement("span");
-    name.textContent = `📎 ${file.name}`;
+    appendLabeledIcon(name, "attach", file.name); // v3.58.0：📎→SVG（文件名走 textNode）
     name.title = file.name;
     const remove = document.createElement("button");
     remove.type = "button";
@@ -3826,7 +3877,8 @@ function renderUpdateReadyState(result) {
   const installNowButton = document.createElement("button");
   installNowButton.type = "button";
   installNowButton.className = "secondary";
-  installNowButton.textContent = "🚀 立即安装";
+  installNowButton.textContent = "";
+  appendLabeledIcon(installNowButton, "install", "立即安装"); // v3.58.0：🚀→SVG
   installNowButton.addEventListener("click", async () => {
     installNowButton.disabled = true;
     aboutUpdateStatus.textContent = "🚀 正在退出并静默安装，完成后将自动启动新版本…";
@@ -3911,7 +3963,8 @@ if (aboutCheckUpdateButton && aboutUpdateStatus) {
         const downloadButton = document.createElement("button");
         downloadButton.type = "button";
         downloadButton.className = "secondary";
-        downloadButton.textContent = "⬇️ 下载并安装";
+        downloadButton.textContent = "";
+        appendLabeledIcon(downloadButton, "install", "下载并安装"); // v3.58.0：⬇️按钮→SVG
         downloadButton.addEventListener("click", () => { downloadButton.disabled = true; runAboutUpdateDownload(); });
         aboutUpdateStatus.append(foundLine, downloadButton);
       } else if (result.status === "asset-missing") {
@@ -4035,7 +4088,7 @@ function renderBridgeQueue(queue = []) {
     head.className = "bridge-queue-head";
     const tag = document.createElement("span");
     tag.className = "bridge-queue-tag";
-    tag.textContent = "🤖 云端AI请求 · 等待放行";
+    tag.innerHTML = uiIcon("robot", 13) + " 云端AI请求 · 等待放行"; // v3.58.0：emoji→内联 SVG（全常量文案）
     head.append(tag);
     const body = document.createElement("div");
     body.className = "bridge-queue-text";
@@ -5326,11 +5379,13 @@ document.querySelector("#attach").addEventListener("click", (event) => {
   menu.className = "attach-menu";
   const upload = document.createElement("button");
   upload.type = "button";
-  upload.textContent = "📎 上传文件";
+  upload.textContent = "";
+  appendLabeledIcon(upload, "attach", "上传文件"); // v3.58.0：📎→SVG
   upload.addEventListener("click", () => { menu.remove(); elements.filePicker.click(); });
   const resume = document.createElement("button");
   resume.type = "button";
-  resume.textContent = "↩ 续接对话";
+  resume.textContent = "";
+  appendLabeledIcon(resume, "resume", "续接对话"); // v3.58.0：↩→SVG
   resume.addEventListener("click", () => {
     menu.remove();
     openResumeConversationMenu(anchorRect);
@@ -5368,13 +5423,14 @@ const openResumeConversationMenu = async (anchorRect) => {
     item.className = "resume-item" + (conv.id === conversationId ? " active" : "");
     const nameSpan = document.createElement("span");
     nameSpan.className = "resume-title";
-    nameSpan.textContent = (conv.pinned ? "📌 " : "") + conv.title;
+    nameSpan.textContent = conv.title;
+    if (conv.pinned) { const pinMark = document.createElement("span"); pinMark.className = "lini-hold"; pinMark.innerHTML = uiIcon("pin", 12); nameSpan.prepend(pinMark); } // v3.58.0：📌 前缀→SVG（标题纯文本）
     item.append(nameSpan);
     const modeIcon = CONVERSATION_MODE_ICONS[conv.lastConnectionMode];
     if (modeIcon) {
       const badge = document.createElement("span");
       badge.className = "conversation-mode-icon";
-      badge.textContent = modeIcon;
+      badge.innerHTML = uiIcon(modeIcon, 13); // v3.58.0：emoji→内联 SVG（常量描边图标，无用户数据）
       badge.title = `${CONVERSATION_MODE_LABELS[conv.lastConnectionMode]}模式`;
       item.append(badge);
     }
@@ -6709,10 +6765,12 @@ async function renderSkillPanel() {
   catch (error) { panel.textContent = `技能库读取失败：${error.message}`; return; }
   try { schedules = (await window.agentChatPro.listSchedules()) || []; }
   catch { schedules = []; }
-  const section = (title) => {
+  const section = (title, iconKey = "") => {
     const heading = document.createElement("div");
     heading.className = "skill-section-title";
-    heading.textContent = title;
+    heading.textContent = "";
+    if (iconKey) appendLabeledIcon(heading, iconKey, title); // v3.58.0：段标 emoji→SVG
+    else heading.textContent = title;
     panel.append(heading);
   };
   const row = (nameText, previewText, buttons) => {
@@ -6742,7 +6800,7 @@ async function renderSkillPanel() {
     panel.append(blank);
   };
   // 口令段：点选填入输入框（输入模板，用户侧）
-  section("⚡ 口令（点选填入输入框）");
+  section("口令（点选填入输入框）", "bolt");
   if (!library.shortcut.length) empty();
   for (const entry of library.shortcut) {
     row(entry.name, String(entry.content || "").split("\n")[0].slice(0, 40), [
@@ -6760,7 +6818,7 @@ async function renderSkillPanel() {
     ]);
   }
   // 技能段（AI 侧注入面）
-  section("🧩 技能（新对话自动注入索引）");
+  section("技能（新对话自动注入索引）", "skill");
   if (!library.skill.length) empty();
   for (const entry of library.skill) {
     row(entry.name, String(entry.content || "").split("\n")[0].slice(0, 40), [
@@ -6770,7 +6828,7 @@ async function renderSkillPanel() {
     ]);
   }
   // 判断词汇段（自动拼 system prompt）
-  section("📌 判断词汇（长期约定自动注入）");
+  section("判断词汇（长期约定自动注入）", "pin");
   if (!library.preference.length) empty();
   for (const entry of library.preference) {
     row(entry.name, String(entry.content || "").slice(0, 40), [
@@ -6780,7 +6838,7 @@ async function renderSkillPanel() {
     ]);
   }
   // 定时任务段（启停/删除；创建走 AI 的 schedule_task）
-  section("⏰ 定时任务（AI 建的到点自动跑）");
+  section("定时任务（AI 建的到点自动跑）", "timer");
   if (!schedules.length) empty();
   for (const task of schedules) {
     row(task.name, describeScheduleTask(task), [
@@ -8264,9 +8322,9 @@ document.querySelectorAll("[data-onboarding-choice]").forEach((button) => {
 });
 
 const ONBOARDING_MODE_DETAILS = {
-  cloud: "☁️ 云端 AI：只需一个服务商 API 密钥（部分服务商有免费模型/额度）。连接页选服务商、保存密钥即可开聊。",
-  local: "💻 本机 AI：需要本机装有 Claude Code / AtomCode 等 CLI；连接页选「本机」模式并选择引擎。",
-  ssh: "🖥 SSH 远程：需要一台开了 SSH 的机器（NAS / 服务器）上面装着 Claude Code；连接页填地址、账号、密码（或密钥）。"
+  cloud: "云端 AI：只需一个服务商 API 密钥（部分服务商有免费模型/额度）。连接页选服务商、保存密钥即可开聊。", // v3.58.0：前缀 emoji 去除（按钮侧已换 SVG）
+  local: "本机 AI：需要本机装有 Claude Code / AtomCode 等 CLI；连接页选「本机」模式并选择引擎。",
+  ssh: "SSH 远程：需要一台开了 SSH 的机器（NAS / 服务器）上面装着 Claude Code；连接页填地址、账号、密码（或密钥）。"
 };
 
 document.querySelectorAll("[data-onboarding-mode]").forEach((button) => {

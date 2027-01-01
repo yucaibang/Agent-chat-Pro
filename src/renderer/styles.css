@@ -1755,6 +1755,8 @@ dialog[open]::backdrop { animation: acp-fade-in calc(var(--dur-panel) - 45ms) li
 /* ── v3.56.0（UI②）：统一线性图标对齐（viewBox 16 stroke 线条；替换功能按钮 emoji）── */
 .lini { display: inline-block; vertical-align: -2px; margin-right: 6px; flex-shrink: 0; }
 .lini:only-child { margin-right: 0; }
+/* ── v3.58.0（观感线）：appendLabeledIcon 出的 icon 包裹层（svg 走 innerHTML、文字走 textNode 的双节点容器）── */
+.lini-hold { display: inline-flex; align-items: center; vertical-align: -2px; flex-shrink: 0; }
 
 /* ── v3.56.0（新功能①：新开对话输入栏居中 —— 图片库同款）──
    空态（empty-state 显示）时主区转居中形态：header 绝对定位让出流、空态+输入栏成组垂直居中。
