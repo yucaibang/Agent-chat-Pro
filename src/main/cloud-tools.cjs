@@ -150,6 +150,38 @@ const SAVE_SKILL_HINT = "\n\n【技能沉淀的约定（谨慎使用）】当你
  *  激活后下一轮起工具面按技能绑定收窄（最小权限）；skill_off 取消。激活态随对话存续（重启失效）。 */
 const SKILL_USE_HINT = "\n\n【技能激活的约定】你看到的技能索引里，带「执行面：…」标注的是用户绑定过工具白名单的技能：当你确定本轮任务就是严格按该技能行事时，先输出一个 ```skill_use 代码块声明激活（首行 JSON：{\"name\":\"技能名\"}），从下一轮起工具清单将按该技能的最小权限收窄（只保留对话交互必备工具与该技能绑定的工具）；任务完成或要退出该技能约束时输出 ```skill_off（同格式）取消。纪律：①只在确信按绑定工具行事时激活，激活后不要尝试调用清单里没有的工具；②未绑定执行面的普通技能不需要激活，直接应用其要点即可；③不激活时工具面保持原样，不会因不激活而受影响。";
 
+// v3.63.0 「AI 大战 PowerShell」三方治理（调研存档：资料库/调研存档/AI-PowerShell引号大战-2027-01-02.md）：
+// run_command 在 Windows 主机的 shell 写死 cmd.exe——模型靠猜 shell 间歇性输出 PowerShell 语法（业界同款，
+// openai/codex#9581 同型），在 CMD 下引号被吃/不认 cmdlet 后反复横跳。治理=①工具 description 如实告知 shell
+// 事实与脚本纪律（模型每轮可见）②群成员环境段（main.cjs cloudEnvironmentNote）补同款句 ③执行入口语法预检：
+// 命令明显是 PowerShell 语法时不执行、报人话引导（按 CMD 语法重写 或 写 .ps1 后 powershell -NoProfile
+// -ExecutionPolicy Bypass -File 跑）。注意：预检不是审批闸、不替代/不压 run_command 审批（审批在
+// executeToolCall 层先行）——它只对「在 CMD 里必炸的语法」提前拦截，为的是省掉注定失败的轮次。
+const RUN_COMMAND_SHELL_NOTE = "Windows 主机上本工具的命令 shell 是 cmd.exe（不是 PowerShell）：PowerShell 语法（Get-Content 等 cmdlet、$() 子表达式、-ErrorAction 等专有参数）会解析失败且引号规则不同。纪律：简单命令直接写（git/npm/node/curl/dir/type/copy 等）；复杂逻辑（多步处理/文本替换/结构化筛选）先用写文件工具在工作目录写一个 .ps1，再执行 powershell -NoProfile -ExecutionPolicy Bypass -File 文件名.ps1；带引号的 JSON 等长参数优先写入文件再传路径，避免多层引号被 shell 吃掉。";
+
+/** v3.63.0 PowerShell 语法样态预检（纯函数·低误报设计）：
+ *  规则集仅收 CMD 解析下基本不可能合法的三类样态——
+ *  ① cmdlet 动词-名词整词（Get-Content / Set-ItemProperty / Out-Null …，要求「动词-大写字母开头名词」词边界）
+ *  ② $( 子表达式（CMD 无此语法；且命令含 powershell/pwsh 字样时整体跳过检测=显式起 PS 子进程是合法通道)
+ *  ③ PowerShell 专有参数（-ErrorAction/-NoProfile…）
+ *  返回 { detected: boolean, samples: string[] }——samples 是命中的字面（用于人话报错举例，最多 3 个）。 */
+function detectPowerShellSyntax(command) {
+  const text = String(command || "");
+  if (!text) return { detected: false, samples: [] };
+  if (/powershell|pwsh/i.test(text)) return { detected: false, samples: [] }; // 显式调用 powershell/pwsh=合法通道，不预检
+  const PATTERNS = [
+    /\b(?:Get|Set|New|Remove|Copy|Move|Join|Select|Where|ForEach|Sort|Measure|Test|ConvertTo|ConvertFrom|Out|Write|Read|Add|Clear|Tee|Compare|Split)-[A-Z][A-Za-z]+(?:\b|)/g,
+    /\$\(/g,
+    /(?:^|\s)-(?:ErrorAction|ErrorVariable|WarningAction|InformationAction|ExpandProperty|StrictMode|NoNewline|NoProfile)\b/g
+  ];
+  const samples = [];
+  for (const pattern of PATTERNS) {
+    const match = text.match(pattern);
+    if (match) samples.push(...match.slice(0, 3));
+  }
+  return { detected: samples.length > 0, samples: samples.slice(0, 3) };
+}
+
 /** 返回 OpenAI tools 格式定义；allowCommand=false 时不注册 run_command */
 function toolDefinitions(allowCommand, desktopControlEnabled = false) {
   const tools = [
@@ -477,7 +509,7 @@ function toolDefinitions(allowCommand, desktopControlEnabled = false) {
       type: "function",
       function: {
         name: "run_command",
-        description: "在工作目录内执行一条命令并返回输出（默认 2 分钟超时）。仅限用户明确开启。",
+        description: `${RUN_COMMAND_SHELL_NOTE}\n在工作目录内执行一条命令并返回输出（默认 2 分钟超时）。仅限用户明确开启。`,
         parameters: {
           type: "object",
           properties: {
@@ -561,6 +593,19 @@ function toolListDirectory(args, workdir) {
 function toolRunCommand(args, workdir) {
   const command = String(args.command || "").trim();
   if (!command) throw new Error("run_command 缺少 command 参数。");
+  // v3.63.0 PowerShell 语法样态预检（兜底通道；非审批闸——run_command 的审批已在 executeToolCall 层先行放行，
+  // 本预检不 deny、不触碰任何铁闸/红闸，只对「在 cmd.exe 下基本必炸的语法样态」提前拦截省掉注定失败的轮次；
+  // 仅 Windows 分支，POSIX/沙箱通道无此问题不检；命令含 powershell/pwsh 字样=显式起 PS 子进程，合法不拦）。
+  if (process.platform === "win32") {
+    const psCheck = detectPowerShellSyntax(command);
+    if (psCheck.detected) {
+      throw new Error([
+        `本机命令执行走 cmd.exe shell，检测到 PowerShell 语法样态（如：${psCheck.samples.join("、")}），该命令在 cmd.exe 下会解析失败而不会按 PowerShell 语义执行。请二选一：`,
+        "①按 cmd.exe 语法改写后重试（注意 cmd 的引号与 %变量% 规则）；",
+        "②复杂逻辑改走脚本：用写文件工具在工作目录写一个 .ps1 脚本，再执行 powershell -NoProfile -ExecutionPolicy Bypass -File 文件名.ps1。"
+      ].join("\n"));
+    }
+  }
   return new Promise((resolve, reject) => {
     const isWindows = process.platform === "win32";
     const shell = isWindows ? "cmd.exe" : "/bin/sh";
@@ -1451,6 +1496,7 @@ async function executeToolCall(call, context) {
 }
 
 module.exports = {
+  detectPowerShellSyntax,
   MAX_FILE_BYTES,
   MAX_OUTPUT_CHARS,
   MAX_TOOL_ROUNDS,

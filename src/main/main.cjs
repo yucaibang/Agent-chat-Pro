@@ -2753,10 +2753,16 @@ app.whenReady().then(async () => {
   });
   // ── v3.37.0 群成员「各自干活」运行环境描述（用户实锤：群成员说不知道这台电脑是什么系统）──
   // 直接把真实系统/架构/工作目录写进群成员系统提示——不再靠 AI 猜平台。
+  // v3.63.0 补 shell 事实：本机模式 Windows+run_command 开启时，如实告知执行 shell=cmd.exe（非
+  // PowerShell）+命令编写纪律三句——掐灭「AI 大战 PowerShell」（"$引号被吃→来回横跳）的提示层根因。
+  // 沙箱版不补：容器内是 POSIX /bin/sh，无 PowerShell 问题（调研存档 AI-PowerShell引号大战-2027-01-02.md）。
   const cloudEnvironmentNote = () => {
     const platformName = process.platform === "win32" ? "Windows" : process.platform === "darwin" ? "macOS" : "Linux";
     const workdir = validatedLocalWorkdir(getCloudAiConfig().workingDirectory) || "";
-    return `【本机运行环境（真实参数，直接可用）】操作系统：${platformName}（内核版本 ${os.release()}，架构 ${process.arch}）；你的工具（读文件/写文件/列目录${getCloudAiConfig().runCommandEnabled ? "/执行命令" : ""}/网络抓取）都是在这台 ${platformName} 机器上直接执行。工作目录：${workdir || "未配置（用户在配置设置配好云端工作目录后，文件与命令类工具才可用）"}。规则：能动手就动手，不要再说「不知道你电脑是什么系统」——以上就是真实系统参数。`;
+    const shellNote = platformName === "Windows" && getCloudAiConfig().runCommandEnabled
+      ? "命令执行工具的 shell 是 cmd.exe（不是 PowerShell）：PowerShell 语法（Get-Content 等 cmdlet、$() 子表达式、-ErrorAction 等专有参数）会解析失败。命令编写纪律：①简单命令直接写（git/npm/node/curl/dir/type/copy 等）；②复杂逻辑（多步处理/文本替换/结构化筛选）先用写文件工具在工作目录写一个 .ps1，再执行 powershell -NoProfile -ExecutionPolicy Bypass -File 文件名.ps1；③带引号的 JSON 等长参数优先写入文件再传路径，避免多层引号被 shell 吃掉。"
+      : "";
+    return `【本机运行环境（真实参数，直接可用）】操作系统：${platformName}（内核版本 ${os.release()}，架构 ${process.arch}）；你的工具（读文件/写文件/列目录${getCloudAiConfig().runCommandEnabled ? "/执行命令" : ""}/网络抓取）都是在这台 ${platformName} 机器上直接执行。工作目录：${workdir || "未配置（用户在配置设置配好云端工作目录后，文件与命令类工具才可用）"}。${shellNote}规则：能动手就动手，不要再说「不知道你电脑是什么系统」——以上就是真实系统参数。`;
   };
   // v3.42.0 修复②：沙箱版环境段——群成员工具实际执行位置从「用户本机」变为「NAS Docker 沙箱容器」，
   // 环境描述必须如实换位（原形态沙箱开=工具禁用无此分支；修复后成员要知道自己在容器里干活、工作目录是
