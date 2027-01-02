@@ -208,10 +208,11 @@ function createKnowledgeBase({ dbPath, defaultDir, settingsGet, onLog } = {}) {
     return false;
   }
 
-  /** 扫描知识库目录增量索引（节流 + singleflight）。返回 {docs, chunks, indexed} 摘要。 */
-  function ensureIndexed() {
+  /** 扫描知识库目录增量索引（节流 + singleflight）。返回 {docs, chunks, indexed} 摘要。
+   *  v3.62.0：增 force（设置页「重新扫描」按钮——绕过 10s 节流；并发面 singleflight 自然合并）。 */
+  function ensureIndexed({ force = false } = {}) {
     if (!openDb()) return { ready: false };
-    if (indexedAt && (Date.now() - indexedAt) < INDEX_THROTTLE_MS) return { ready: true, throttled: true };
+    if (!force && indexedAt && (Date.now() - indexedAt) < INDEX_THROTTLE_MS) return { ready: true, throttled: true };
     if (indexPromise) return indexPromise;
     indexPromise = (async () => {
       const dir = knowledgeDir();
@@ -402,8 +403,19 @@ function createKnowledgeBase({ dbPath, defaultDir, settingsGet, onLog } = {}) {
 
   function VecLabel(list) { return list.length ? `·向量${list.length}条` : ""; }
 
+  /** v3.62.0 全量重建（设置页「重建索引」）：清库+清嵌入指纹 → 强制全量重扫重嵌。
+   *  唯一事实源=知识库目录文档，库里无独占数据，操作安全幂等；换模型也可用 checkEmbedFingerprint 自动触发。 */
+  async function reindexFull() {
+    if (!openDb()) return { ready: false };
+    db.exec("DELETE FROM kb_chunks; DELETE FROM kb_documents; DELETE FROM kb_fts;");
+    db.exec("DELETE FROM kb_meta WHERE key IN ('embed_fp','dim')");
+    indexedAt = 0;
+    return ensureIndexed({ force: true });
+  }
+
   return {
     ensureIndexed,
+    reindexFull,
     searchAndFormat,
     ready: () => Boolean(sqliteOk && db), // 半初始化（连接在而表未建）不算 ready——v3.53.3 发现 C
     stats: () => {
@@ -414,7 +426,9 @@ function createKnowledgeBase({ dbPath, defaultDir, settingsGet, onLog } = {}) {
           docs: db.prepare("SELECT COUNT(*) c FROM kb_documents").get().c,
           chunks: db.prepare("SELECT COUNT(*) c FROM kb_chunks").get().c,
           vecChunks: db.prepare("SELECT COUNT(*) c FROM kb_chunks WHERE vec IS NOT NULL").get().c,
-          dir: knowledgeDir()
+          dir: knowledgeDir(),
+          embedUrl: embedUrl(),   // v3.62.0 设置页状态卡直读
+          embedModel: embedModel()
         };
       } catch (error) {
         return { ready: false, error: String(error?.message || error) };

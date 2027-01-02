@@ -25,7 +25,7 @@ const { appendPlanConvention } = require("./plan-convention.cjs"); // v3.20.0 F5
 // v3.41.0 任务完成系统推送通知：决策矩阵与通知文案纯函数（弹与不弹在主进程统一判定）
 const { decideTaskNotification, notificationTitleBody, sanitizeTaskNotifyPayload } = require("./task-notify.cjs");
 // v3.50.0 内置工具集四件套+技能自生长：SAVE_SKILL_HINT（沉淀约定）随 84 行 require 一并取出
-const { startScheduler } = require("./task-scheduler.cjs");
+const { startScheduler, buildNasScheduleDoc, parseFiredRows } = require("./task-scheduler.cjs");
 const skillsLibrary = require("./skills-library.cjs");
 const { contextTokensFromUsage } = require("./protocol.cjs");
 const { scanSystemCaches, cleanSystemCaches } = require("./cache-cleaner.cjs");
@@ -94,7 +94,10 @@ const { executeToolCall, toolDefinitions, MAX_TOOL_ROUNDS } = require("./cloud-t
 const toolApproval = require("./tool-approval.cjs");
 // v3.24.0 模型思考调节：挡位表 + 请求体注入（四字段族）；ask_user 提问约定拼进云端 system prompt
 const { resolveThinkingProfile, normalizeThinkingChoices } = require("./thinking-levels.cjs");
-const { ASK_USER_HINT, SAVE_SKILL_HINT, VISUAL_HINT, TASK_TREE_HINT, createAskUserRegistry, ASK_USER_TIMEOUT, ASK_USER_STOPPED, normalizeAskOption } = require("./cloud-tools.cjs");
+const { ASK_USER_HINT, SAVE_SKILL_HINT, SKILL_USE_HINT, VISUAL_HINT, TASK_TREE_HINT, createAskUserRegistry, ASK_USER_TIMEOUT, ASK_USER_STOPPED, normalizeAskOption } = require("./cloud-tools.cjs");
+// v3.62.0 技能激活态（Harness 设计案 s3「技能=工具封装」运行面）：skill_use/skill_off 块解析+会话内存激活态
+const { parseSkillUseBlocks, createSkillActivation } = require("./skill-activation.cjs");
+const skillActivation = createSkillActivation();
 // v3.60.0 任务树 Harness 化（设计案 s2 方向①+④）：六态状态机+节点级审批/验收悬等注册表
 const taskTree = require("./task-tree.cjs");
 // v3.53.3 自查修复（发现 A）：上面原漏带 VISUAL_HINT——systemPrompt 拼接引用未 import 常量，
@@ -1694,7 +1697,9 @@ app.whenReady().then(async () => {
       // v3.50.0：再拼 save_skill 技能沉淀约定 + 技能库注入段（判断词汇全文+技能索引；口令不进 prompt）
       // v3.50.2 修复（Bug A）：技能库目录改 schedulerSkillsDataDir()——旧版 getSkillsDataDir 全仓无定义，
       // 云端单聊每轮构建 systemPrompt 必炸 ReferenceError（TDZ 扫描器只查声明前使用，查不出未定义标识符）
-      const systemPrompt = appendPlanConvention(modeConfig?.systemPrompt || "") + ASK_USER_HINT + SAVE_SKILL_HINT + VISUAL_HINT + TASK_TREE_HINT + MCP_TOOLS_HINT + skillsLibrary.buildSkillsPrompt(skillsLibrary.loadLibrary(schedulerSkillsDataDir()));
+      // v3.62.0：技能库读取提前为局部复用（buildSkillsPrompt 与激活技能过滤同一份数据，同轮一致）
+      const skillsLibraryData = skillsLibrary.loadLibrary(schedulerSkillsDataDir());
+      const systemPrompt = appendPlanConvention(modeConfig?.systemPrompt || "") + ASK_USER_HINT + SAVE_SKILL_HINT + SKILL_USE_HINT + VISUAL_HINT + TASK_TREE_HINT + MCP_TOOLS_HINT + skillsLibrary.buildSkillsPrompt(skillsLibraryData);
       // v3.35.6 修复：删去旧 push——buildMessages 已含刚落库的用户消息，旧版再 push 一次=每轮双发
       // （P12 初版遗留：请求消息序列 user×2，白耗 token 且易致 AI 回答偏题；工具轮 tool 回填不受影响）
       const cloudMessages = buildMessages(conversation, systemPrompt);
@@ -1721,7 +1726,22 @@ app.whenReady().then(async () => {
       const baseToolDefs = toolsEnabled ? toolDefinitions(allowCommand, cloudConfig.desktopControlEnabled === true) : undefined;
       // v3.61.0：MCP 外挂工具面（enabled+已连接服务；anthropic 通道由 cloud-chat 内部统一转换）
       const mcpToolDefs = toolsEnabled ? safeMcpToolDefs() : [];
-      const cloudTools = toolsEnabled ? baseToolDefs.concat(mcpToolDefs) : undefined;
+      // v3.62.0 技能级最小权限（Harness s3）：会话内激活的绑定技能收窄工具面（基础面+MCP 面同名单过滤；
+      // 无激活/激活技能无 tools 绑定 = 原样不收窄，老技能向后兼容）。激活态由每轮声明块喂入（见 emitRoundSeparator）。
+      const activeSkillEntries = (skillActivation.list(input.conversationId) || [])
+        .map((name) => (skillsLibraryData.skill || []).find((entry) => entry && entry.name === name))
+        .filter(Boolean);
+      const skillAllowed = skillsLibrary.skillAllowedToolNames(activeSkillEntries);
+      const filteredBaseDefs = skillAllowed ? skillsLibrary.filterToolDefsBySkill(baseToolDefs, activeSkillEntries) : baseToolDefs;
+      const filteredMcpDefs = skillAllowed ? mcpToolDefs.filter((def) => def && def.function && def.function.name && skillAllowed.has(def.function.name)) : mcpToolDefs;
+      const cloudTools = toolsEnabled ? (filteredBaseDefs || baseToolDefs).concat(filteredMcpDefs) : undefined;
+      // v3.62.0：技能级审批策略执行闸——激活技能声明 deny 的绑定工具执行即拒；
+      // auto 与 ask 同效（不压 run_command 审批闸与 MCP 确认卡——Harness 红线不绕铁闸）
+      const skillDenyNames = new Set();
+      for (const entry of activeSkillEntries) {
+        if (entry.policy === "deny" && Array.isArray(entry.tools)) for (const toolName of entry.tools) skillDenyNames.add(String(toolName));
+      }
+      const skillApprovalFor = skillDenyNames.size ? (toolName) => (skillDenyNames.has(String(toolName)) ? "deny" : "ask") : undefined;
       let isAnthropicProvider = sendCloudConfig.provider === "anthropic";
       const collectedTools = [];
 
@@ -1749,8 +1769,14 @@ app.whenReady().then(async () => {
         // v3.21.3 修复②：跨轮分隔不再把 markdown `---` 拼进 streamedText（v3.15.5 的做法会污染
         // 正文/draft/会话历史，N 轮工具 = N 条 hr 横线堆叠，用户实报观感混乱）。改为推专用 round 事件，
         // 渲染层在工具牌序列前画轻量「第 N 轮」徽标，正文零污染。
+        // v3.62.0：轮界时机顺带扫本会话累计正文里的 skill_use/skill_off 声明块喂入激活态
+        // （每轮一次非每 delta——流式高频点不扫；apply 幂等，重复块零副作用）
         emitRoundSeparator: (round) => {
           sendWorkStatusSignal(event.sender, "chat:event", { id, type: "round", round });
+          try {
+            const blocks = parseSkillUseBlocks(streamedText);
+            if (blocks.length) skillActivation.apply(input.conversationId, blocks);
+          } catch { /* 声明块解析失败不阻断工具循环 */ }
         },
         // v3.24.0 思考过程：流式外发（渲染层气泡内折叠块实时刷新；随消息落库 msg.thinking）
         onReasoning: (text) => {
@@ -2166,7 +2192,9 @@ app.whenReady().then(async () => {
                 approvalGate: cloudApprovalGate,
                 // v3.57.0：AI 改对话名（rename_conversation）——当前对话 id 与改名执行器随行
                 conversationId: input.conversationId,
-                renameConversation: (id, title) => renameConversation(id, title)
+                renameConversation: (id, title) => renameConversation(id, title),
+                // v3.62.0：技能级审批策略（激活技能 policy=deny 的工具执行即拒；undefined=无 deny 声明零开销）
+                skillApprovalFor
               });
               card.status = "completed";
               card.result = String(output).slice(0, 400);
@@ -2743,6 +2771,172 @@ app.whenReady().then(async () => {
   ipcMain.handle("mcp:set-enabled", (_event, payload) => getMcpManager().setEnabled(String(payload?.id || ""), Boolean(payload?.enabled)));
   ipcMain.handle("mcp:test", (_event, input) => getMcpManager().testServer(input || {}));
 
+  // ── v3.62.0 知识库设置段（embed/模型/目录补 UI——knowledge_search 检索后端；五 IPC 照 MCP 段形态）──
+  ipcMain.handle("knowledge:stats", () => getKnowledgeBase().stats());
+  ipcMain.handle("knowledge:reindex", async (_event, payload) => {
+    const kb = getKnowledgeBase();
+    if (payload?.full) await kb.reindexFull();
+    else await kb.ensureIndexed({ force: true });
+    return kb.stats();
+  });
+  // 连接测试 + 拉模型清单（GET /api/tags；再探 /api/embed 拿被测模型维度——失败不阻断，dim=null）
+  ipcMain.handle("knowledge:test-embed", async (_event, payload) => {
+    const url = String(payload?.url || "").trim().replace(/\/+$/, "") || "http://192.168.0.111:11434";
+    const model = String(payload?.model || "").trim() || "nomic-embed-text";
+    try {
+      const tags = await fetch(`${url}/api/tags`, { signal: AbortSignal.timeout(8000) });
+      if (!tags.ok) throw new Error(`HTTP ${tags.status}`);
+      const data = await tags.json();
+      const models = Array.isArray(data.models) ? data.models.map((m) => m.name).filter(Boolean).slice(0, 60) : [];
+      let dim = null;
+      try {
+        const probe = await fetch(`${url}/api/embed`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model, input: ["ping"] }),
+          signal: AbortSignal.timeout(60 * 1000)
+        });
+        if (probe.ok) {
+          const probed = await probe.json();
+          if (Array.isArray(probed.embeddings?.[0])) dim = probed.embeddings[0].length;
+        }
+      } catch { /* 维度探测失败不阻断（清单已到手） */ }
+      return { ok: true, url, model, models, dim };
+    } catch (error) {
+      return { ok: false, url, model, error: String(error?.message || error) };
+    }
+  });
+  // 目录选择 / 打开目录（先例：dataDirectory 迁移链同形态）
+  ipcMain.handle("knowledge:pick-dir", async (_event, current) => {
+    const window = BrowserWindow.getAllWindows().find((item) => !item.isDestroyed());
+    const result = await dialog.showOpenDialog(window, {
+      title: "选择知识库目录（目录内 .md/.txt 会自动索引）",
+      defaultPath: String(current || "").trim() || undefined,
+      properties: ["openDirectory", "createDirectory"]
+    });
+    return result.canceled ? null : (result.filePaths[0] || null);
+  });
+  ipcMain.handle("knowledge:open-dir", async (_event, dir) => {
+    const kb = getKnowledgeBase();
+    let target = String(dir || "").trim();
+    if (!target) { const st = kb.stats(); target = st?.dir || ""; }
+    if (!target) return { ok: false, error: "知识库目录不可用（数据目录未就绪）" };
+    try { fs.mkdirSync(target, { recursive: true }); } catch { /* 已存在则跳过 */ }
+    const error = await shell.openPath(target);
+    return error ? { ok: false, error } : { ok: true, dir: target };
+  });
+
+  // ── v3.62.0 定时任务 NAS 离线兜底（schedule_task 关机也跑尾巴）──
+  // 语义：ACP 会话桥是 stdio 形态，随本机 ACP 起落，无法常驻——离线时段由 NAS 系统
+  // crontab 每分钟拉起 ~/.acp-schedule/fire.cjs 独立执行（同款「错过不补」语义）。
+  // 同步=任务快照+云端凭据快照(0600)+fire.cjs+crontab 装载；回捞=results.jsonl 落库后清空。
+  const NAS_SCHEDULE_DIR = ".acp-schedule";
+  const NAS_CRON_MARK = ".acp-schedule/fire.cjs";
+  const NAS_CRON_LINE = "* * * * * node $HOME/.acp-schedule/fire.cjs >> $HOME/.acp-schedule/fire.log 2>&1 # acp-schedule-v1";
+  const NAS_CRED_NOTE = "NAS 凭据快照为明文 0600（仅 NAS 登录用户可读）——相比本机加密存储新暴露面：NAS 被入侵时可读。请确认后使用。";
+  // 凭据快照构造：officialAuto sentinel（模型=__official_auto__）时展开为实际 OpenAI 通道
+  const buildNasCredential = (cloudConfig) => {
+    const credential = {
+      provider: cloudConfig.provider,
+      baseUrl: cloudConfig.baseURL,
+      apiKey: cloudConfig.apiKey,
+      model: cloudConfig.model,
+      maxTokens: Number(cloudConfig.maxTokens) || 4096
+    };
+    if (credential.model === OFFICIAL_AUTO_SENTINEL) {
+      // 官方自动：resolveOfficialAuto 返回 {provider:"openai",baseURL,apiKey,model}（sentinel 恒有解——内置密钥兜底）
+      const resolved = resolveOfficialAuto(cloudConfig, cloudConfig.officialAuto);
+      Object.assign(credential, resolved, { maxTokens: credential.maxTokens });
+    }
+    if (!credential.apiKey || !credential.model || !credential.baseUrl) {
+      throw new Error("云端 AI 凭据不完整（密钥/模型/接口地址缺一）——请先在设置中心补齐云端 AI 配置再同步。");
+    }
+    return credential;
+  };
+  ipcMain.handle("schedule:sync-nas", async () => {
+    let client;
+    try {
+      const config = SANDBOX_SSH_CONFIG();
+      const credential = buildNasCredential(getCloudAiConfig());
+      const doc = buildNasScheduleDoc(taskScheduler.list());
+      if (!doc.tasks.length) return { ok: false, error: "当前没有定时任务——先创建任务再同步到 NAS。" };
+      const fireScript = fs.readFileSync(path.join(__dirname, "templates", "nas-schedule-fire.cjs"), "utf8");
+      client = await connect(config, () => false, writeLog);
+      const remoteHomeProbe = await exec(client, 'printf %s "$HOME"', { timeoutMs: 10 * 1000, label: "NAS 主目录" });
+      const remoteHome = String(remoteHomeProbe.stdout || "").trim();
+      if (!remoteHome) throw new Error("无法获取 NAS 主目录路径。");
+      const base = `${remoteHome}/${NAS_SCHEDULE_DIR}`;
+      // 任务目录 → 快照 + 凭据(0600) + 执行器
+      await exec(client, `mkdir -p '${base}'`, { timeoutMs: 10 * 1000, label: "NAS 任务目录" });
+      await writeRemoteFile(config, `${base}/schedule.json`, JSON.stringify(doc, null, 2), () => false, writeLog);
+      await writeRemoteFile(config, `${base}/credentials.json`, JSON.stringify(credential, null, 2), () => false, writeLog);
+      await writeRemoteFile(config, `${base}/fire.cjs`, fireScript, () => false, writeLog);
+      await exec(client, `chmod 600 '${base}/credentials.json'`, { timeoutMs: 10 * 1000, label: "凭据收紧" });
+      // crontab 合并装载：去掉旧 acp-schedule 行再追加当前行（幂等，不碰用户其他任务）
+      const crontabProbe = await exec(client, "crontab -l 2>/dev/null || true", { timeoutMs: 10 * 1000, label: "读取 crontab" });
+      const current = String(crontabProbe.stdout || "");
+      const kept = current.split(/\r?\n/).filter((line) => line.trim() && !line.includes(NAS_CRON_MARK));
+      const merged = [...kept, NAS_CRON_LINE].join("\n") + "\n";
+      await writeRemoteFile(config, "/tmp/acp-schedule-crontab", merged, () => false, writeLog);
+      const install = await exec(client, "crontab /tmp/acp-schedule-crontab && rm -f /tmp/acp-schedule-crontab", { timeoutMs: 10 * 1000, label: "装载 crontab" });
+      if (install.code !== 0) throw new Error(`crontab 装载失败：${String(install.stderr || install.stdout || "未知错误").trim()}`);
+      writeLog("schedule_nas_synced", { tasks: doc.tasks.length, provider: credential.provider });
+      return { ok: true, tasks: doc.tasks.length, crontabLine: NAS_CRON_LINE, credentialNote: NAS_CRED_NOTE };
+    } catch (error) {
+      writeLog("schedule_nas_sync_failed", { error: String(error?.message || error) });
+      return { ok: false, error: String(error?.message || error) };
+    } finally {
+      try { if (client) client.end(); } catch { /* 已断开 */ }
+    }
+  });
+  ipcMain.handle("schedule:pull-nas", async () => {
+    let client;
+    try {
+      const config = SANDBOX_SSH_CONFIG();
+      client = await connect(config, () => false, writeLog);
+      const remoteHomeProbe = await exec(client, 'printf %s "$HOME"', { timeoutMs: 10 * 1000, label: "NAS 主目录" });
+      const remoteHome = String(remoteHomeProbe.stdout || "").trim();
+      if (!remoteHome) throw new Error("无法获取 NAS 主目录路径。");
+      const base = `${remoteHome}/${NAS_SCHEDULE_DIR}`;
+      const statProbe = await exec(client, `[ -f '${base}/results.jsonl' ] && printf yes || printf no`, { timeoutMs: 10 * 1000, label: "结果文件探测" });
+      if (String(statProbe.stdout || "").trim() !== "yes") {
+        return { ok: true, pulled: 0, skipped: 0, dropped: 0, missing: 0, message: "NAS 暂无离线执行结果（可能尚未到点，或执行器尚未产生输出）。" };
+      }
+      const resultsBuffer = await readRemoteFile(config, `${base}/results.jsonl`, 2 * 1024 * 1024, () => false, writeLog);
+      const { rows, dropped } = parseFiredRows(resultsBuffer.toString("utf8"));
+      let pulled = 0;
+      let skipped = 0;
+      const missing = [];
+      for (const row of rows) {
+        const conversation = getConversation(String(row.conversationId || ""));
+        if (!conversation) { missing.push(String(row.taskName || row.taskId)); continue; }
+        // 幂等锚：库内已含同 taskId@firedAt 标记的入话即跳过（半程中断重拉不重复落库）
+        const anchor = `[离线任务·NAS 代跑 ${String(row.taskId)} @ ${String(row.firedAt)}]`;
+        const dup = conversation.messages.some((message) => String(message.text || "").includes(anchor));
+        if (dup) { skipped += 1; continue; }
+        addUserMessage(row.conversationId, `${anchor}【${String(row.taskName || row.taskId)}】\n指令：${String(row.prompt || "")}`, [], "system");
+        addAssistantMessage(
+          row.conversationId,
+          row.ok ? String(row.reply || "（无输出）") : `（NAS 离线执行失败：${String(row.error || "未知错误")}）`,
+          "", [], [], `nas-${String(row.taskId)}-${String(row.firedAt)}`, "cloud"
+        );
+        pulled += 1;
+      }
+      // 落库完成即取走：NAS results 清空（未落库的行也一并清）——下次从空表累积
+      await exec(client, `rm -f '${base}/results.jsonl'`, { timeoutMs: 10 * 1000, label: "结果清空" });
+      writeLog("schedule_nas_pulled", { rows: rows.length, pulled, skipped, dropped, missing: missing.length });
+      const notes = [];
+      if (missing.length) notes.push(`失效会话 ${missing.length} 个已丢弃（任务名：${missing.join("、").slice(0, 80)}）`);
+      if (dropped) notes.push(`不规范行 ${dropped} 条已过滤`);
+      return { ok: true, pulled, skipped, dropped, missing: missing.length, message: notes.join("；") };
+    } catch (error) {
+      writeLog("schedule_nas_pull_failed", { error: String(error?.message || error) });
+      return { ok: false, error: String(error?.message || error) };
+    } finally {
+      try { if (client) client.end(); } catch { /* 已断开 */ }
+    }
+  });
+
   // ── v3.35.6 多 AI 对话（工作）：Agent 池与工作组建档（模块一）──
   ipcMain.handle("agent-pool:list", () => poolModule.listPool());
   ipcMain.handle("agent-pool:add-cloud", (_event, input) => poolModule.addCloudNode(input || {}));
@@ -2811,7 +3005,16 @@ app.whenReady().then(async () => {
         // v3.50.0：群聊链工具 context 扩注入——schedule_task 只开放管理（群轮无会话绑定锚点，
         // create 交给单聊；list/delete/toggle 可用）；内网开关跟单聊同源
         schedulerExecutor: { run: (toolArgs) => schedulerToolRun(toolArgs, "") },
-        allowPrivateNetwork: getCloudAiConfig().httpAllowPrivate !== false
+        allowPrivateNetwork: getCloudAiConfig().httpAllowPrivate !== false,
+        // v3.62.0：群聊链补齐四执行器与搜索源（原先群聊 browser_control/knowledge_search 必报
+        // 「能力未就绪」——executeToolCall context 未接执行器；现与单聊同源注入。desktop_control
+        // 注册面随 desktopControlEnabled 与单聊同关开（写类动作 desktopToolRun 内桌面授权闸同源））
+        searchKey: cloudConfig.searchKey,
+        searchProvider: cloudConfig.searchProvider,
+        browserExecutor: { run: (toolArgs) => browserToolRun(toolArgs) },
+        knowledgeSearch: { run: (toolArgs) => knowledgeToolRun(toolArgs) },
+        desktopExecutor: { run: (toolArgs) => desktopToolRun(toolArgs) },
+        desktopControlEnabled: Boolean(cloudConfig.desktopControlEnabled === true)
       };
     },
     // v3.42.0 修复②：群轮共享沙箱执行器（懒建立 SSH 连接；形态复刻单聊 runCloudWithTools 的

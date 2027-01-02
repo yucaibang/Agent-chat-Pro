@@ -93,7 +93,7 @@ async function runMainTests() {
   });
 
   await test("B2. emitRoundSeparator 不再污染正文（无 --- 拼接 streamedText）+ 改推 round 事件", () => {
-    const seg = src.slice(src.indexOf("emitRoundSeparator"), src.indexOf("emitRoundSeparator") + 700);
+    const seg = src.slice(src.indexOf("emitRoundSeparator: (round)"), src.indexOf("emitRoundSeparator: (round)") + 700); // v3.62.0 起定义处前有注释提及其名，锚定义形态而非首现
     assert.ok(seg.includes('type: "round"'), "应推 type:round 专用事件");
     assert.ok(!seg.includes("---"), "emitRoundSeparator 块内不应再有 --- 分隔符拼接");
     // 全 main.cjs 不再出现正文注入形态

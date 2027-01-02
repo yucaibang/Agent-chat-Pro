@@ -26,7 +26,14 @@ const MAX_CONTENT_LEN = 8000;
 const PROMPT_MAX_SKILLS = 60;   // 注入 system prompt 的技能索引行数上限
 const PROMPT_PREF_LINE_LEN = 200; // 单条判断词汇注入截断
 
+// v3.62.0 技能=工具封装（Harness 设计案 s3）：skill 条目可选绑定「执行面」——
+// tools（工具白名单）+ policy（三态审批策略）。老条目无字段=undefined（默认不过滤，向后兼容）。
 const KINDS = ["skill", "shortcut", "preference"];
+const SKILL_POLICIES = ["auto", "ask", "deny"];
+const MAX_SKILL_TOOLS = 20;     // 单技能工具白名单上限（防声明爆炸）
+const TOOL_NAME_PATTERN = /^[a-zA-Z0-9_.\-]+$/; // 内置工具名 / mcp__服务__工具 形态
+/** 激活技能收窄时永远保留的对话元工具（通信刚需——收窄不能把 AI 卡哑） */
+const SKILL_CORE_TOOLS = ["ask_user", "rename_conversation"];
 
 function libraryPath(userDataDir) { return path.join(userDataDir, FILE_NAME); }
 
@@ -58,7 +65,9 @@ function saveLibrary(userDataDir, library) {
   fs.renameSync(tmp, target);
 }
 
-/** 保存一条（重名拒绝；容量护栏）；args={kind,name,content,conversationId?} */
+/** 保存一条（重名拒绝；容量护栏）；args={kind,name,content,conversationId?,tools?,policy?}
+ *  v3.62.0：kind=skill 时可带 tools（工具白名单，数组/逗号分隔字符串均可）+ policy（auto/ask/deny）。
+ *  bindingTools 只对 skill 生效（口令/判断词汇无执行面）；未声明=null 向后兼容。 */
 function saveEntry(userDataDir, library, args) {
   const kind = normalizeKind(args.kind);
   const name = String(args.name || "").trim().slice(0, MAX_NAME_LEN);
@@ -69,9 +78,56 @@ function saveEntry(userDataDir, library, args) {
   if (bucket.length >= LIMITS[kind]) throw new Error(`${kind} 类已达上限（${LIMITS[kind]} 条），请先在技能面板删除不再需要的条目。`);
   if (bucket.some((entry) => entry.name === name)) throw new Error(`已存在同名${kind === "skill" ? "技能" : kind === "shortcut" ? "口令" : "判断词汇"}「${name}」，换一个名字。`);
   const entry = { id: `skl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, kind, name, content, createdAt: new Date().toISOString() };
+  if (kind === "skill") {
+    const tools = normalizeSkillTools(args.tools);
+    if (tools) entry.tools = tools; // 缺字段不落（老形态零差异，向后兼容）
+    const policy = normalizeSkillPolicy(args.policy);
+    if (policy) entry.policy = policy;
+  }
   bucket.push(entry);
   saveLibrary(userDataDir, library);
   return entry;
+}
+
+/** v3.62.0 工具白名单清洗（纯函数）：数组（元素含逗号分隔样态也拆开）/字符串均吃；
+ *  超 ${MAX_SKILL_TOOLS} 截断、非法名丢弃、去重；空净集返回 null（=未绑定，向后兼容）。 */
+function normalizeSkillTools(raw) {
+  const pool = Array.isArray(raw) ? raw : String(raw || "").split(",");
+  const seen = new Set();
+  for (const item of pool) {
+    const name = String(item || "").trim();
+    if (!name || !TOOL_NAME_PATTERN.test(name) || seen.has(name)) continue;
+    seen.add(name);
+    if (seen.size >= MAX_SKILL_TOOLS) break;
+  }
+  return seen.size ? [...seen] : null;
+}
+
+/** v3.62.0 审批策略清洗（纯函数）：auto/ask/deny 三字面；未声明/非法=null（=按 ask 现状） */
+function normalizeSkillPolicy(raw) {
+  const value = String(raw || "").trim().toLowerCase();
+  return SKILL_POLICIES.includes(value) ? value : null;
+}
+
+/** v3.62.0 保留面计算（纯函数·守门点）：激活技能集 → 允许工具名单 Set——
+ *  = SKILL_CORE_TOOLS ∪ 各绑定技能 tools 并集（含 mcp__ 前缀名直接放行）；
+ *  全无绑定 = null（调用方不过滤=原样，老技能/未绑定技能不改变工具面）。 */
+function skillAllowedToolNames(activeSkillEntries) {
+  const entries = (Array.isArray(activeSkillEntries) ? activeSkillEntries : []).filter((entry) => entry && Array.isArray(entry.tools) && entry.tools.length);
+  if (!entries.length) return null;
+  const allowed = new Set(SKILL_CORE_TOOLS);
+  for (const entry of entries) for (const name of entry.tools) allowed.add(String(name));
+  return allowed;
+}
+
+/** v3.62.0 交集过滤（纯函数）：按 skillAllowedToolNames 名单过滤 OpenAI tools 定义面 */
+function filterToolDefsBySkill(toolDefs, activeSkillEntries) {
+  const allowed = skillAllowedToolNames(activeSkillEntries);
+  if (!allowed) return toolDefs;
+  return (Array.isArray(toolDefs) ? toolDefs : []).filter((def) => {
+    const name = def && def.function ? def.function.name : "";
+    return name && allowed.has(name);
+  });
 }
 
 function deleteEntry(userDataDir, library, id) {
@@ -103,7 +159,15 @@ function buildSkillsPrompt(library) {
     segments.push("【用户长期偏好（判断词汇，务必遵守）】\n" + prefs.map((entry, index) => `${index + 1}. ${String(entry.content).slice(0, PROMPT_PREF_LINE_LEN)}`).join("\n"));
   }
   if (skills.length) {
-    const rows = skills.slice(0, PROMPT_MAX_SKILLS).map((entry) => `- ${entry.name}：${String(entry.content).split("\n")[0].slice(0, 80)}`);
+    // v3.62.0：带执行面绑定的技能在索引行标注绑定工具与激活方式（技能=工具封装 s3）
+    const rows = skills.slice(0, PROMPT_MAX_SKILLS).map((entry) => {
+      const base = `- ${entry.name}：${String(entry.content).split("\n")[0].slice(0, 80)}`;
+      if (Array.isArray(entry.tools) && entry.tools.length) {
+        const policyNote = entry.policy === "deny" ? "；声明期内这些工具对我禁用" : entry.policy === "auto" ? "；声明期内自动放行" : "";
+        return `${base}（执行面：${entry.tools.join("/")}${policyNote}；严格执行该技能前先输出 \`\`\`skill_use 块声明激活）`;
+      }
+      return base;
+    });
     segments.push("【已沉淀技能索引】以下是用户积累的做事方法/经验，与你当前任务相关时主动应用其要点：\n" + rows.join("\n") + (skills.length > PROMPT_MAX_SKILLS ? `\n（共 ${skills.length} 条，仅展示前 ${PROMPT_MAX_SKILLS} 条）` : ""));
   }
   return "\n\n" + segments.join("\n\n");
@@ -113,7 +177,14 @@ module.exports = {
   FILE_NAME,
   LIMITS,
   KINDS,
+  SKILL_POLICIES,
+  SKILL_CORE_TOOLS,
+  MAX_SKILL_TOOLS,
   normalizeKind,
+  normalizeSkillTools,
+  normalizeSkillPolicy,
+  skillAllowedToolNames,
+  filterToolDefsBySkill,
   loadLibrary,
   saveLibrary,
   saveEntry,

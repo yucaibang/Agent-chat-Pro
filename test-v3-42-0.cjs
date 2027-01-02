@@ -306,7 +306,8 @@ async function runStaticTests() {
     assert.ok(/createSandboxBridge: async \(\)/.test(mainSrc), "groupDeps 应定义 createSandboxBridge");
     const from = mainSrc.indexOf("createSandboxBridge");
     // v3.50.2 牵动：groupTools() 注入 skillsPrompt 字段（Bug D 修复）在窗口内增 ~250 字符，2600→3100 扩窗
-    const seg = mainSrc.slice(from, from + 3100);
+    // v3.62.0 牵动：mcp IPC 五件+知识库设置段五件（mcp:test 段后）在窗口前增 ~2600 字符 → 3100→6000 扩窗
+    const seg = mainSrc.slice(from, from + 6000);
     assert.ok(/await connect\(/.test(seg), "应建立 SSH 连接（connect）");
     assert.ok(/exec\(client, command, \{ timeoutMs, label: "沙箱命令", stdin \}\)/.test(seg), "命令应经 docker exec 通道");
     assert.ok(/dispose: \(\) => \{ try \{ client\.end\(\); \} catch/.test(seg), "dispose 应释放 SSH 连接");

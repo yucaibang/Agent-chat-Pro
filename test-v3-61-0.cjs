@@ -248,7 +248,7 @@ check("main：import+惰性单例+失败隔离 helper+工具面合并", () => {
   assert.ok(mainSrc.includes("const createMcpManager = mcpModule.createMcpManager;"), "工厂引用缺");
   assert.ok(mainSrc.includes("function getMcpManager() {"), "惰性单例缺");
   assert.ok(mainSrc.includes("function safeMcpToolDefs() {"), "失败隔离 helper 缺");
-  assert.ok(mainSrc.includes("baseToolDefs.concat(mcpToolDefs)"), "工具面外挂合并缺（base+mcp concat）");
+  assert.ok(mainSrc.includes("(filteredBaseDefs || baseToolDefs).concat(filteredMcpDefs)"), "工具面外挂合并缺（base+mcp concat；v3.62.0 起合并前过技能最小权限过滤，锚随重构更新）");
   assert.ok(mainSrc.includes("const mcpToolDefs = toolsEnabled ? safeMcpToolDefs() : [];"), "MCP 段随工具开关");
 });
 

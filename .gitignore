@@ -7,3 +7,5 @@ tools/n2n_v3_windows_x64_v3.1.1_r1255_static_by_heiye/
 
 # v3.57.0 官方自动内置密钥（绝不入版本历史；构建机缺失时回退用户自填链）
 src/main/official-auto-embedded.cjs
+# v3.62.0：构建管线会把 loader 壳副本落到项目根（与 src/main 同内容 304B），untracked 显示残留口径——忽略之
+/official-auto-embedded.cjs

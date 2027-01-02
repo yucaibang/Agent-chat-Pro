@@ -200,6 +200,45 @@ function startScheduler(options) {
   };
 }
 
+/** v3.62.0：NAS 离线兜底——任务快照导出文档（同步到 NAS 用；fire.cjs 端同名语义）。
+ *  只带必要字段（id/name/mode/intervalMinutes/dailyTime/prompt/conversationId/enabled），
+ *  不带 lastRunAt/nextRunAt（NAS 侧 self-managed state，双端互不踩）。 */
+function buildNasScheduleDoc(tasks) {
+  return {
+    version: "acp-schedule-v1",
+    exportedAt: new Date().toISOString(),
+    tasks: (Array.isArray(tasks) ? tasks : []).map((task) => ({
+      id: String(task.id || ""),
+      name: String(task.name || "").slice(0, MAX_NAME_LEN),
+      mode: String(task.mode || ""),
+      intervalMinutes: Number(task.intervalMinutes) || undefined,
+      dailyTime: String(task.dailyTime || "").trim() || undefined,
+      prompt: String(task.prompt || "").slice(0, MAX_PROMPT_LEN),
+      conversationId: String(task.conversationId || "").trim(),
+      enabled: task.enabled !== false
+    }))
+  };
+}
+
+/** v3.62.0：NAS 离线执行结果行解析+校验（回捞面——fire.cjs 的 results.jsonl 逐行）。
+ *  丢弃结构不合规的行，返回 { rows, dropped }。 */
+function parseFiredRows(text) {
+  const lines = String(text || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const rows = [];
+  let dropped = 0;
+  for (const line of lines) {
+    try {
+      const row = JSON.parse(line);
+      if (row && typeof row === "object" && row.taskId && row.firedAt && ("ok" in row)) {
+        row.reply = String(row.reply || "").slice(0, 20000);
+        row.error = row.error ? String(row.error).slice(0, 500) : "";
+        rows.push(row);
+      } else dropped += 1;
+    } catch { dropped += 1; }
+  }
+  return { rows, dropped };
+}
+
 module.exports = {
   MAX_TASKS,
   TICK_INTERVAL_MS,
@@ -211,5 +250,7 @@ module.exports = {
   saveTasks,
   createTask,
   manageTasks,
-  startScheduler
+  startScheduler,
+  buildNasScheduleDoc,
+  parseFiredRows
 };

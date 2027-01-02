@@ -144,7 +144,11 @@ const VISUAL_HINT = "\n\n【图示输出的约定（加分项，不强求）】�
 /** v3.50.0 技能自生长约定（拼进云端 system prompt：教 AI 何时建议沉淀技能/口令/判断词汇）。
  *  与 ask_user 同款约定块路：AI 输出 ```save_skill 块 → 渲染层沉淀卡 → 用户确认落库。
  *  抑制策略靠本约文字面：同一段对话至多一次、错误收尾不提、仅高复用价值才提。 */
-const SAVE_SKILL_HINT = "\n\n【技能沉淀的约定（谨慎使用）】当你识别到本次对话中存在值得长期复用的东西时，可以在任务收尾输出一个 ```save_skill 语言标记的代码块建议用户沉淀（用户确认后才会保存，不会自动生效）。三种类型：kind=skill 记「怎么做某类事的方法/流程/经验」（content 写清楚步骤与要点）；kind=shortcut 记「用户可反复使用的指令模板」（content 写完整指令文本，用户以后从快捷面板一键填入）；kind=preference 记「用户希望你长期遵守的偏好/习惯约定」（content 写成短句，如「写脚本前先备份原文件」）。块格式：首行 JSON（{kind,name,content}），kind/name/content 三字段必填，name 简短（≤20 字），content 精炼（≤800 字）。使用约束：同一段对话至多建议一次；任务失败或不完整收尾不提；只在确实高复用价值时提，绝不滥用；闲聊不提。";
+const SAVE_SKILL_HINT = "\n\n【技能沉淀的约定（谨慎使用）】当你识别到本次对话中存在值得长期复用的东西时，可以在任务收尾输出一个 ```save_skill 语言标记的代码块建议用户沉淀（用户确认后才会保存，不会自动生效）。三种类型：kind=skill 记「怎么做某类事的方法/流程/经验」（content 写清楚步骤与要点）；kind=shortcut 记「用户可反复使用的指令模板」（content 写完整指令文本，用户以后从快捷面板一键填入）；kind=preference 记「用户希望你长期遵守的偏好/习惯约定」（content 写成短句，如「写脚本前先备份原文件」）。块格式：首行 JSON（{kind,name,content}），kind/name/content 三字段必填，name 简短（≤20 字），content 精炼（≤800 字）。建议沉淀 skill 类型时可按需追加两个可选字段：tools（该技能干活的工具白名单数组，如 [\"web_search\",\"web_fetch\"]，声明后用户保存的技能就带执行面绑定）与 policy（auto/ask/deny 审批策略，默认 ask；deny=激活该技能期间绑定工具被禁用）。使用约束：同一段对话至多建议一次；任务失败或不完整收尾不提；只在确实高复用价值时提，绝不滥用；闲聊不提。";
+
+/** v3.62.0 技能激活约定（Harness 设计案 s3「技能=工具封装」运行面）：教 AI 用 ```skill_use 块声明激活。
+ *  激活后下一轮起工具面按技能绑定收窄（最小权限）；skill_off 取消。激活态随对话存续（重启失效）。 */
+const SKILL_USE_HINT = "\n\n【技能激活的约定】你看到的技能索引里，带「执行面：…」标注的是用户绑定过工具白名单的技能：当你确定本轮任务就是严格按该技能行事时，先输出一个 ```skill_use 代码块声明激活（首行 JSON：{\"name\":\"技能名\"}），从下一轮起工具清单将按该技能的最小权限收窄（只保留对话交互必备工具与该技能绑定的工具）；任务完成或要退出该技能约束时输出 ```skill_off（同格式）取消。纪律：①只在确信按绑定工具行事时激活，激活后不要尝试调用清单里没有的工具；②未绑定执行面的普通技能不需要激活，直接应用其要点即可；③不激活时工具面保持原样，不会因不激活而受影响。";
 
 /** 返回 OpenAI tools 格式定义；allowCommand=false 时不注册 run_command */
 function toolDefinitions(allowCommand, desktopControlEnabled = false) {
@@ -1164,6 +1168,26 @@ function lazySharp() {
   catch (error) { throw new Error(`图片处理引擎不可用（sharp）：${error.message}`); }
 }
 
+// v3.62.0：输出格式编码能力探测（真机 sharp prebuilt 差异面——avif/tiff 非恒在；原实现 toFile 半路
+// 才抛黑盒 libvips 报错。探测=1x1 像素试编码，进程级缓存按格式；失败如实人话报错并给替代格式建议）
+const FORMAT_PROBE_CACHE = new Map();
+async function probeFormatSupport(sharp, format) {
+  const key = String(format || "").toLowerCase();
+  if (FORMAT_PROBE_CACHE.has(key)) return FORMAT_PROBE_CACHE.get(key);
+  let supported = true;
+  try {
+    await sharp({ create: { width: 1, height: 1, channels: 3, background: { r: 1, g: 1, b: 1 } } })
+      .toFormat(key)
+      .toBuffer();
+  } catch {
+    supported = false; // 该格式编码组件缺位（常见 avif=libheif 缺）
+  }
+  FORMAT_PROBE_CACHE.set(key, supported);
+  return supported;
+}
+
+const FORMAT_FALLBACK_HINT = { avif: "webp", tiff: "png" }; // 缺组件时的替代格式建议
+
 function imageOutputPath(inputPath, format) {
   const dir = path.dirname(inputPath);
   const ext = path.extname(inputPath);
@@ -1214,7 +1238,14 @@ async function toolImageProcess(args, workdir) {
   // 输出格式：显式 format 优先，否则按 output 后缀推断（resize/rotate 后转存新格式也成立）
   const outExt = path.extname(outputTarget).slice(1).toLowerCase();
   const targetFormat = format || (outExt === "jpg" ? "jpeg" : (IMAGE_FORMATS.has(outExt) ? outExt : ""));
-  if (targetFormat) pipeline = pipeline.toFormat(targetFormat, { quality });
+  if (targetFormat) {
+    // v3.62.0：动笔前探测目标格式编码能力，缺组件如实人话报错+替代建议（不再半成品文件+黑盒栈）
+    if (!(await probeFormatSupport(sharp, targetFormat))) {
+      const alt = FORMAT_FALLBACK_HINT[targetFormat];
+      throw new Error(`本机图片引擎不支持输出 ${targetFormat.toUpperCase()}（编码组件缺位，与 sharp 构建有关）。${alt ? `建议改用 ${alt}（结果兼容，体积略大）` : "建议改用 jpeg 或 png"}。`);
+    }
+    pipeline = pipeline.toFormat(targetFormat, { quality });
+  }
   await pipeline.toFile(outputTarget, { timeout: IMAGE_TIMEOUT_MS });
   const outMeta = await sharp(outputTarget).metadata();
   return `已处理完成 → ${outputTarget}\n格式=${outMeta.format} 尺寸=${outMeta.width}x${outMeta.height}`;
@@ -1335,6 +1366,18 @@ async function executeToolCall(call, context) {
     }
   }
 
+  // ── v3.62.0 技能级审批策略（Harness 设计案 s3）：激活技能声明 deny 的绑定工具执行即拒。
+  // 只做收窄加强（deny=技能激活期禁用），auto 同 ask 等效（不压 run_command 审批闸与 MCP
+  // 确认卡——Harness 红线：任何方向不绕「完全权限需确认」铁闸，见设计案不做清单）。
+  if (context?.skillApprovalFor) {
+    const verdict = context.skillApprovalFor(name);
+    if (verdict === "deny") {
+      context?.onLog?.("cloud_tool_denied", { name, via: "skill-policy-deny" });
+      return `未执行：工具「${name}」已被当前激活技能声明为禁用（技能级最小权限生效中）。如确需使用，请先输出 \`\`\`skill_off 取消相关技能激活，或请用户调整该技能的审批策略。`;
+    }
+    // "ask" 与 "auto" 均放行到后续原生闸（run_command gate / MCP confirm 各自负责）
+  }
+
   // ── v3.57.0 对话元数据工具（与工作目录/沙箱无关——公共区分派，单聊/群聊/沙箱形态均可达） ──
   if (name === "rename_conversation") {
     if (!context?.renameConversation) throw new Error("该环境未注入改名能力（SSH/本机 CLI 直连不支持 AI 改名，请在历史面板手动改）。");
@@ -1415,6 +1458,7 @@ module.exports = {
   SANDBOX_WORKDIR,
   ASK_USER_HINT,
   SAVE_SKILL_HINT,
+  SKILL_USE_HINT,
   SEARCH_MAX_HITS,
   SEARCH_MAX_FILES,
   SEARCH_SOURCES,

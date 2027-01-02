@@ -149,7 +149,8 @@ async function runCloudMemberTurn(ctx, agent, input, group, rosterNames) {
     provider: agent.provider,
     proxy: globalCloud.proxy, // 代理用全局设置（成员级代理=后续增强）
     // v3.37.0：工作工具随行（群成员默认能干活——用户实锤「他们默认是正常对话，我想让他们各自干活」）
-    tools: toolsInfo.enabled ? toolDefinitions(toolsInfo.allowCommand) : undefined
+    // v3.62.0：desktop_control 注册面与单聊同关开（desktopControlEnabled 随 groupTools 注入）
+    tools: toolsInfo.enabled ? toolDefinitions(toolsInfo.allowCommand, toolsInfo.desktopControlEnabled === true) : undefined
   };
   if (!config.apiKey) throw new Error(`成员「${agent.name}」未配置 API Key。`);
   ctx.emit(requestId, { type: "lifecycle", status: "started", agent: { id: agent.agentId, name: agent.name, kind: "cloud" } });
@@ -274,6 +275,13 @@ async function runCloudMemberTurn(ctx, agent, input, group, rosterNames) {
               // v3.54.0：run_command 审批闸与单聊同源（deps.cloudApprovalGate 由 main.cjs groupDeps 注入；
               // SSH/本机链不注入=bypass 语义与 mode-defaults 定案一致）
               approvalGate: ctx.deps.approvalGate,
+              // v3.62.0：四执行器与搜索源随行（main.cjs groupTools 与单聊同源注入——原先群聊必报
+              // 「能力未就绪」；desktop_control 写类动作仍过 desktopToolRun 内桌面授权闸，纪律同源）
+              searchKey: toolsInfo.searchKey,
+              searchProvider: toolsInfo.searchProvider,
+              browserExecutor: toolsInfo.browserExecutor,
+              knowledgeSearch: toolsInfo.knowledgeSearch,
+              desktopExecutor: toolsInfo.desktopExecutor,
               // v3.57.0：AI 改对话名（rename_conversation）——群成员改当前群对话（deps 由 main.cjs 注入）
               conversationId: input.conversationId,
               renameConversation: ctx.deps.renameConversation

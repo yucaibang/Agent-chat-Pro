@@ -427,6 +427,31 @@
             <label>搜索 API Key<input id="cloud-search-key" type="password" placeholder="选了博查/Serper 后填对应 Key（不填=纯免费链）" /></label>
             <p class="field-hint">key 型源填了才启用：博查注册送试用额度、Serper 注册送 2500 次。Key 明文存本机设置文件（与代理密码同惯例，不出本机）。</p>
           </details>
+          <!-- v3.62.0 知识库设置补 UI（knowledge_search 检索后端——embed/模型/目录可视化配置） -->
+          <details id="knowledge-settings" class="proxy-settings">
+            <summary><svg class="lini" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.2c0-.7.6-1.2 1.3-1.2h2.5c.7 0 1.2.5 1.2 1.2v9.6c0-.7-.5-1.2-1.2-1.2H3.3C2.6 11.6 2 12.1 2 12.8Z"/><path d="M14 3.2c0-.7-.6-1.2-1.3-1.2h-2.5c-.7 0-1.2.5-1.2 1.2v9.6c0-.7.5-1.2 1.2-1.2h2.5c.7 0 1.3.5 1.3 1.2Z"/></svg> 知识库（knowledge_search：本地文档给 AI 当资料室）</summary>
+            <p class="field-hint">把 .md / .txt 参考资料放进目录即自动索引（增量扫描，文件变更自动重嵌）。AI 收到相关问题时可调知识库检索：FTS 关键词 + 向量语义三路融合；向量路需下方 embed 服务可用，不可用时自动降级纯关键词检索、不阻断。</p>
+            <label>知识库目录<input id="kb-dir" placeholder="默认：数据目录\知识库（留空用默认）" /></label>
+            <div class="proxy-test-row">
+              <button type="button" id="kb-dir-pick" class="password-toggle">选择目录…</button>
+              <button type="button" id="kb-dir-open" class="password-toggle">打开目录</button>
+            </div>
+            <label>embed 服务地址<input id="kb-embed-url" placeholder="默认 http://192.168.0.111:11434（留空用默认）" /></label>
+            <label>embed 模型
+              <div class="password-row">
+                <input id="kb-embed-model" list="kb-embed-model-list" placeholder="nomic-embed-text（默认）/ bge-m3（区分度更强）" />
+                <button type="button" id="kb-embed-fetch" class="password-toggle">拉取</button>
+              </div>
+              <datalist id="kb-embed-model-list"></datalist>
+              <span class="field-hint">换模型后向量全量重嵌（模型指纹变了自动触发，无需手动）。bge-m3 区分度强于 nomatic 系，无关句相似度可从 0.5~0.7 降到 0.4 以下，向量路召回更准。</span>
+            </label>
+            <p class="field-hint" id="kb-embed-result"></p>
+            <div class="proxy-test-row">
+              <button type="button" id="kb-refresh" class="password-toggle">刷新状态</button>
+              <button type="button" id="kb-reindex-full" class="password-toggle">重建索引</button>
+            </div>
+            <p class="field-hint" id="kb-status"></p>
+          </details>
           <!-- v3.61.0 MCP 服务（生态入场券——竞品对标第一优先级①）：外部 MCP server 工具接入 -->
           <details id="mcp-settings" class="proxy-settings">
             <summary><svg class="lini" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12.5v-4l5-4 5 4v4"/><path d="M6.6 12.5v-3h2.8v3"/><circle cx="8" cy="2.6" r="1.1"/></svg> MCP 服务接入（外部工具生态，stdio / http）</summary>
@@ -457,6 +482,16 @@
               <button type="button" id="mcp-save">保存并接入</button>
             </div>
             <p class="field-hint" id="mcp-test-result"></p>
+          </details>
+          <!-- v3.62.0 定时任务 NAS 离线兜底（schedule_task 关机也跑——fire.cjs+crontab 同步/回捞） -->
+          <details id="nas-schedule-settings" class="proxy-settings">
+            <summary><svg class="lini" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.6"/><path d="M8 4.8V8l2.2 1.6"/></svg> 定时任务离线兜底（NAS 代跑，电脑关机也执行）</summary>
+            <p class="field-hint">定时任务默认随本软件走（关机即停）。开离线兜底后：任务快照与云端凭据同步到 NAS（~/.acp-schedule/，凭据明文 0600、仅 NAS 登录用户可读——NAS 被入侵时可读，介意勿开），NAS 系统 crontab 每分钟拉起独立执行器按点代跑；电脑恢复上线后「回捞离线结果」把执行输出补录进原会话。同款「错过不补」语义：关机期间错过的点不补跑。</p>
+            <div class="proxy-test-row">
+              <button type="button" id="nas-schedule-sync" class="password-toggle">同步到 NAS</button>
+              <button type="button" id="nas-schedule-pull" class="password-toggle">回捞离线结果</button>
+            </div>
+            <p class="field-hint" id="nas-schedule-status"></p>
           </details>
           <details id="proxy-settings" class="proxy-settings">
             <summary><svg class="lini" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v1.8M8 12.7v1.8M1.5 8h1.8M12.7 8h1.8M3.6 3.6l1.3 1.3M11.1 11.1l1.3 1.3M12.4 3.6l-1.3 1.3M4.9 11.1l-1.3 1.3"/></svg> 代理设置（可选）</summary>

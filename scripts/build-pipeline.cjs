@@ -337,6 +337,33 @@ async function step2_bytenode() {
     return false;
   }
 
+
+  // v3.62.0（逆向评估建议①落地）：win 发行剥离 .enc——官方产物恒 win x64+同 Electron 版本，
+  // loader 桥 .jsc 主路径永不 rejected，.enc fallback 在装机包内不被消费；剥离=攻击面缩小
+  // （.enc 的拆分密钥可被逆向拆出，加密防线有限，留着徒增面）。.enc 物理体照常生成供守门校验，
+  // 生成后移入 dist/.enc-staging/（出 asar 收录范围）。默认剥离；ECP_KEEP_ENC=1 回退旧形态
+  // （bytenode 事故诊断/无 .jsc 形态排查期间用——该形态需 .enc 在包内兜底）。
+  const keepEnc = process.env.ECP_KEEP_ENC === "1";
+  if (!keepEnc) {
+    if (!compiled || compiled < BYTECODE_FILES.length) {
+      log("❌", `剥 .enc 前提不成立：.jsc=${compiled}/${BYTECODE_FILES.length} 非全量——剥离后无 .jsc 的包将无法运行。`);
+      log("💡", "请排查 bytenode/Electron 二进制；诊断期间可临时 ECP_KEEP_ENC=1 走 .enc 兜底旧形态。");
+      return false;
+    }
+    const staging = path.join(DIST_DIR, ".enc-staging");
+    fs.rmSync(staging, { recursive: true, force: true });
+    fs.mkdirSync(staging, { recursive: true });
+    let moved = 0;
+    for (const file of BYTECODE_FILES) {
+      const encPath = path.join(PROJECT_ROOT, file.replace(/\.cjs$/, ".enc"));
+      if (!fs.existsSync(encPath)) continue;
+      fs.mkdirSync(path.dirname(path.join(staging, file)), { recursive: true });
+      fs.renameSync(encPath, path.join(staging, file.replace(/\.cjs$/, ".enc")));
+      moved++;
+    }
+    log("🧹", `.enc 剥离模式：${moved}/${BYTECODE_FILES.length} 件移入 dist/.enc-staging（不随 asar 发行；ECP_KEEP_ENC=1 可回退）`);
+  }
+
   log("✅", `字节码+加密完成: .jsc=${compiled}/${BYTECODE_FILES.length}（${jscEnabled ? "启用" : "跳过"}）, .enc=${encrypted}/${BYTECODE_FILES.length}`);
   return encrypted === BYTECODE_FILES.length;
 }
@@ -463,34 +490,63 @@ function step6_verify(info) {
     }
     log("✅", "fallback loader 桥验证通过（try .jsc → catch 解密 .enc）");
 
-    // ② .enc 数量 + 密文抽查
-    if (encCount < BYTECODE_FILES.length) {
-      log("❌", `加密体打包不完整: .enc=${encCount}（期望≥${BYTECODE_FILES.length}）——跨平台运行将崩`);
-      return false;
-    }
-    const mainEnc = asar.extractFile(asarPath, "src/main/main.enc");
-    if (!mainEnc || mainEnc.length <= 12 + 16) {
-      log("❌", "main.enc 密文体异常（过短）");
-      return false;
-    }
-    const encText = mainEnc.toString("utf8");
-    if (/createWindow|app\.on\(|_0x[0-9a-f]{4,}|require\("electron"\)/.test(encText)) {
-      log("❌", "main.enc 疑似明文（AES 加密未生效）——fallback 方案失效");
-      return false;
-    }
-    log("✅", `AES 加密体验证通过（${encCount} 个 .enc，main.enc ${(mainEnc.length / 1024).toFixed(1)} KB 密文）`);
-
-    // ③ .jsc + bytenode（形态化验证）
-    if (jscSkipped) {
-      if (jscCount > 0) {
-        log("❌", `ACP_FORCE_BYTECODE=0 逃生门下不应有 .jsc: 发现 ${jscCount} 个`);
+    // ② + ③（v3.62.0 形态化）——默认剥离模式：.enc 应缺席 asar（staging 鞠躬面校验替代）＋
+    // .jsc 必须全量（剥离后无兜底，半量=装包不可运行的硬伤，从警告升 fail）；ECP_KEEP_ENC=1 恢复
+    // 旧形态断言（.enc 全量在包+密文抽查）。占位密钥检测两模式共用（密谱面见 redteam-scan）。
+    const keepEncMode = process.env.ECP_KEEP_ENC === "1";
+    const encStagingMain = path.join(DIST_DIR, ".enc-staging", "src", "main", "main.enc");
+    if (keepEncMode) {
+      // ── 旧形态断言（KEEP_ENC=1）──
+      if (encCount < BYTECODE_FILES.length) {
+        log("❌", `加密体打包不完整: .enc=${encCount}（期望≥${BYTECODE_FILES.length}）——跨平台运行将崩`);
         return false;
       }
-      log("⏭️", ".jsc 编译已跳过（仅 .enc fallback 形态）——预期行为");
-    } else if (jscCount >= BYTECODE_FILES.length && hasBytenode) {
-      log("✅", `V8 字节码已打包（${jscCount} 个 .jsc + bytenode 运行时；跨平台 rejected 时自动降级 .enc）`);
+      const mainEnc = asar.extractFile(asarPath, "src/main/main.enc");
+      if (!mainEnc || mainEnc.length <= 12 + 16) {
+        log("❌", "main.enc 密文体异常（过短）");
+        return false;
+      }
+      const encText = mainEnc.toString("utf8");
+      if (/createWindow|app\.on\(|_0x[0-9a-f]{4,}|require\("electron"\)/.test(encText)) {
+        log("❌", "main.enc 疑似明文（AES 加密未生效）——fallback 方案失效");
+        return false;
+      }
+      log("✅", `AES 加密体验证通过（${encCount} 个 .enc，main.enc ${(mainEnc.length / 1024).toFixed(1)} KB 密文）[KEEP_ENC 旧形态]`);
+      if (jscCount >= BYTECODE_FILES.length && hasBytenode) {
+        log("✅", `V8 字节码已打包（${jscCount} 个 .jsc + bytenode 运行时；跨平台 rejected 时自动降级 .enc）`);
+      } else {
+        log("⚠️", `.jsc 打包不完整: .jsc=${jscCount}（KEEP_ENC 形态由 .enc 兜底，不阻断）`);
+      }
     } else {
-      log("⚠️", `.jsc 打包不完整: .jsc=${jscCount}（期望≥${BYTECODE_FILES.length}），bytenode=${hasBytenode ? "有" : "无"}（.enc fallback 可兜底，不阻断）`);
+      // ── 剥离形态断言（默认）──
+      if (encCount !== 0) {
+        log("❌", ` .enc 剥离模式但包内仍有 ${encCount} 个 .enc（staging 移动未生效或 files 面意外收录）`);
+        return false;
+      }
+      if (!fs.existsSync(encStagingMain)) {
+        log("❌", "staging main.enc 缺失（守门抽查面失效）");
+        return false;
+      }
+      if (fs.statSync(encStagingMain).size <= 12 + 16) {
+        log("❌", "staging main.enc 密文体异常（过短）");
+        return false;
+      }
+      const stagedText = fs.readFileSync(encStagingMain).toString("utf8");
+      if (/createWindow|app\.on\(|_0x[0-9a-f]{4,}|require\("electron"\)/.test(stagedText)) {
+        log("❌", "staging main.enc 疑似明文（AES 加密未生效）——fallback 方案失效");
+        return false;
+      }
+      log("✅", `.enc 剥离验证通过（包内 0 件 .enc；staging main.enc ${(fs.statSync(encStagingMain).size / 1024).toFixed(1)} KB 密文在档）`);
+      if (jscSkipped) {
+        log("❌", "ACP_FORCE_BYTECODE=0 与 .enc 剥离模式互斥（包内将无任何可用执行体）——诊断期请 ECP_KEEP_ENC=1。");
+        return false;
+      }
+      if (jscCount >= BYTECODE_FILES.length && hasBytenode) {
+        log("✅", `V8 字节码全量已打包（${jscCount} 个 .jsc；win 包 .enc 已剥离=唯一执行体，rejected 场景=平台错配不该发生）`);
+      } else {
+        log("❌", `.jsc 打包不完整: .jsc=${jscCount}（期望≥${BYTECODE_FILES.length}），bytenode=${hasBytenode ? "有" : "无"}——剥离模式下 .jsc 即全部执行体，半量=构建失败`);
+        return false;
+      }
     }
   } catch (e) {
     log("❌", `asar 三件套验证失败: ${e.message}`);
@@ -529,8 +585,15 @@ async function main() {
     step0b_verify_sharp(); // v3.52.0：sharp 双平台预检（fail-fast）
     step0_inject_key(); // v3.12.0：必须在混淆前注入（混淆器把密钥段编码进 stringArray）
     step1_obfuscate();
-    await step2_bytenode(); // .jsc 尽力编译，.enc 必须全量（fallback 方案关键产物）
+    await step2_bytenode(); // .jsc 尽力编译，.enc 必须全量（fallback 方案关键产物）；默认剥 .enc 入 staging
     step3_build(info.builderTarget);
+    // v3.62.0：红队扫描（逆向评估建议②落地)——打包后对明文面扫密钥/敏感样态，命中即中止
+    const redteamResult = require("./redteam-scan.cjs").redteamScan(
+      path.join(DIST_DIR, "win-unpacked", "resources", "app.asar")
+    );
+    log(redteamResult.ok ? "✅" : "❌", `红队扫描（逆向评估建议②）：明文面 ${redteamResult.scanned} 件、命中 ${redteamResult.hits.length} 处${redteamResult.ok ? "，0 命中" : ""}`);
+    for (const hit of redteamResult.hits) log("❌", `  [${path.basename(hit.file)}] ${hit.rule} → …${String(hit.snippet).replace(/\s+/g, " ").slice(0, 80)}…`);
+    if (!redteamResult.ok) throw new Error("红队扫描命中——密钥/敏感字面量不得进明文面（详情见上）");
     step4_fuses(info);
     step5_restore(info);
     const verified = step6_verify(info);

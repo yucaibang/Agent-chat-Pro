@@ -136,6 +136,15 @@ contextBridge.exposeInMainWorld("agentChatPro", {
   mcpDelete: (payload) => ipcRenderer.invoke("mcp:delete", payload),
   mcpSetEnabled: (payload) => ipcRenderer.invoke("mcp:set-enabled", payload),
   mcpTest: (input) => ipcRenderer.invoke("mcp:test", input),
+  // v3.62.0 知识库设置段（embed/模型/目录补 UI——五 invoke 照 MCP 段形态）
+  knowledgeStats: () => ipcRenderer.invoke("knowledge:stats"),
+  knowledgeReindex: (payload) => ipcRenderer.invoke("knowledge:reindex", payload),
+  knowledgeTestEmbed: (payload) => ipcRenderer.invoke("knowledge:test-embed", payload),
+  knowledgePickDir: (current) => ipcRenderer.invoke("knowledge:pick-dir", current),
+  knowledgeOpenDir: (dir) => ipcRenderer.invoke("knowledge:open-dir", dir),
+  // v3.62.0 定时任务 NAS 离线兜底（同步/回捞两 invoke——照知识库段形态）
+  scheduleSyncNas: () => ipcRenderer.invoke("schedule:sync-nas"),
+  schedulePullNas: () => ipcRenderer.invoke("schedule:pull-nas"),
   sendMessage: (input) => {
     auditSignal({
       requestId: input?.id,

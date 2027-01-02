@@ -220,6 +220,10 @@ function settingsFromForm() {
     // v3.52.0 web_search key 型源（可插拔；不填=纯免费链）
     cloudSearchProvider: document.querySelector("#cloud-search-provider")?.value || "auto",
     cloudSearchKey: document.querySelector("#cloud-search-key")?.value || "",
+    // v3.62.0 知识库设置补 UI（embed/模型/目录三键随 settings:save 统一落盘）
+    knowledgeDir: document.querySelector("#kb-dir")?.value || "",
+    knowledgeEmbedUrl: document.querySelector("#kb-embed-url")?.value || "",
+    knowledgeEmbedModel: document.querySelector("#kb-embed-model")?.value || "",
     // 代理设置
     proxyEnabled: document.querySelector("#proxy-enabled")?.checked || false,
     proxyType: document.querySelector("#proxy-type")?.value || "http",
@@ -321,6 +325,13 @@ function populateSettings(settings) {
   const cloudSearchKey = document.querySelector("#cloud-search-key");
   if (cloudSearchProvider) cloudSearchProvider.value = settings.cloudSearchProvider || "auto";
   if (cloudSearchKey) cloudSearchKey.value = settings.cloudSearchKey || "";
+  // v3.62.0 知识库设置补 UI（三键回填）
+  const kbDirInput = document.querySelector("#kb-dir");
+  const kbEmbedUrlInput = document.querySelector("#kb-embed-url");
+  const kbEmbedModelInput = document.querySelector("#kb-embed-model");
+  if (kbDirInput) kbDirInput.value = settings.knowledgeDir || "";
+  if (kbEmbedUrlInput) kbEmbedUrlInput.value = settings.knowledgeEmbedUrl || "";
+  if (kbEmbedModelInput) kbEmbedModelInput.value = settings.knowledgeEmbedModel || "";
   // 代理设置回填
   hasProxyPassword = Boolean(settings.hasProxyPassword);
   const proxyEnabled = document.querySelector("#proxy-enabled");
@@ -2426,29 +2437,54 @@ const SKILL_KIND_META = {
 function extractSkillBlocks(text) {
   const value = typeof text === "string" ? text : "";
   const blocks = [];
-  const rest = value.replace(/```[ \t]*save_skill[ \t]*\r?\n([\s\S]*?)```/g, (_match, body) => {
+  // v3.62.0 容错加固①：围栏长度捕获（3~N 反引号等长闭合）+ 大小写不敏感（SAVE_SKILL 同收）——
+  // save_skill 块体里嵌常规 ``` 代码块（技能=一段命令/脚本）时，AI 用四反引号包裹本块即可正确定界，
+  // 不再被块内三反引号提前截断吃掉半个块
+  const rest = value.replace(/(`{3,})[ \t]*save_skill[ \t]*\r?\n([\s\S]*?)\1/gi, (_match, _fence, body) => {
     const bodyText = String(body).trim();
     let payload = null;
-    const jsonMatch = /\{[\s\S]*\}/.exec(bodyText);
-    if (jsonMatch) { try { payload = JSON.parse(jsonMatch[0]); } catch { payload = null; } }
+    // v3.62.0 容错加固②：JSON 三步解析（贪婪 → 最小段 → 修尾逗号再试；AI 常见尾逗号/嵌套花括号容错；全败退 key: value 行式）
+    const greedy = /\{[\s\S]*\}/.exec(bodyText);
+    const lazy = /\{[\s\S]*?\}/.exec(bodyText);
+    const candidates = [];
+    if (greedy) candidates.push(greedy[0]);
+    if (lazy && (!greedy || lazy[0] !== greedy[0])) candidates.push(lazy[0]);
+    if (greedy) candidates.push(greedy[0].replace(/,(\s*[}\]])/g, "$1"));
+    for (const candidate of candidates) {
+      try { payload = JSON.parse(candidate); break; } catch { payload = null; }
+    }
     if (!payload || typeof payload !== "object") {
       const lines = bodyText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-      const kindLine = (lines.find((line) => /^kind\s*[:：]/i.test(line)) || "").replace(/^kind\s*[:：]\s*/i, "");
-      const nameLine = (lines.find((line) => /^name\s*[:：]/i.test(line)) || "").replace(/^name\s*[:：]\s*/i, "");
-      const contentLines = lines.filter((line) => !/^kind\s*[:：]/i.test(line) && !/^name\s*[:：]/i.test(line));
+      // v3.62.0 容错加固④：行式 kind/name 允许 **加粗** / `行内码` 修饰（剥首尾 Markdown 装饰只留值）
+      const pick = (key) => {
+        const line = lines.find((item) => new RegExp(`^${key}\\s*[:：]`, "i").test(item)) || "";
+        return stripMarkdownMarks(line.replace(new RegExp(`^${key}\\s*[:：]\\s*`, "i"), ""));
+      };
+      const contentKeyed = (lines.find((line) => /^content\s*[:：]/i.test(line)) || "").replace(/^content\s*[:：]\s*/i, "");
       payload = {
-        kind: kindLine,
-        name: nameLine,
-        content: ((lines.find((line) => /^content\s*[:：]/i.test(line)) || "").replace(/^content\s*[:：]\s*/i, "")) || contentLines.join("\n")
+        kind: pick("kind"),
+        name: pick("name"),
+        content: contentKeyed ? stripMarkdownMarks(contentKeyed)
+          : lines.filter((line) => !/^(kind|name|content)\s*[:：]/i.test(line)).join("\n")
       };
     }
     const kind = String(payload?.kind || "").trim().toLowerCase();
     const name = String(payload?.name || "").trim().slice(0, 40);
-    const content = String(payload?.content || "").trim().slice(0, 8000);
+    // v3.62.0 容错加固③：content 为对象/数组（AI 输出结构化步骤字段）→ JSON 序列化保留全文，不再 "[object Object]"
+    let content = payload?.content;
+    if (content && typeof content === "object") {
+      try { content = JSON.stringify(content, null, 2); } catch { content = String(content); }
+    }
+    content = String(content || "").trim().slice(0, 8000);
     if (SKILL_KIND_META[kind] && name && content) blocks.push({ kind, name, content });
     return "";
   });
   return { blocks, rest: rest.trim() };
+}
+
+/** v3.62.0：剥行式值的首尾 Markdown 装饰（**加粗** / `行内码`）——只去成对包裹标记，值内文本不动 */
+function stripMarkdownMarks(raw) {
+  return String(raw || "").replace(/^\*\*(.*)\*\*$/s, "$1").replace(/^`(.*)`$/s, "$1").trim();
 }
 
 /** 沉淀确认卡：借 ask-card 骨架（label=类型徽标+说明；确认按钮 IPC 落库；历史消息定格禁点） */
@@ -5273,6 +5309,135 @@ document.querySelector("#mcp-save")?.addEventListener("click", async () => {
 
 document.querySelector("#mcp-settings")?.addEventListener("toggle", () => {
   if (document.querySelector("#mcp-settings")?.open) refreshMcpList();
+});
+
+// ── v3.62.0 知识库设置段（embed/模型/目录补 UI——状态/选目录/打开/拉模型/重建五链） ──
+async function refreshKnowledgeStatus() {
+  const hint = document.querySelector("#kb-status");
+  if (!hint) return;
+  let st = null;
+  try { st = await window.agentChatPro.knowledgeStats(); } catch { /* IPC 失败按不可用展示 */ }
+  if (!hint) return;
+  if (!st || !st.ready) {
+    hint.textContent = `知识库不可用${st?.error ? `：${st.error}` : "（本地 SQLite 初始化失败）"}。`;
+    return;
+  }
+  const vecPart = st.vecChunks ? `向量 ${st.vecChunks}` : "向量路未嵌（embed 服务缺位时自动降级纯关键词）";
+  hint.textContent = `目录 ${st.dir} · 文档 ${st.docs} · 块 ${st.chunks} · ${vecPart} · embed ${st.embedUrl}（${st.embedModel}）`;
+}
+document.querySelector("#knowledge-settings")?.addEventListener("toggle", () => {
+  if (document.querySelector("#knowledge-settings")?.open) refreshKnowledgeStatus();
+});
+document.querySelector("#kb-refresh")?.addEventListener("click", () => refreshKnowledgeStatus());
+document.querySelector("#kb-dir-pick")?.addEventListener("click", async () => {
+  const input = document.querySelector("#kb-dir");
+  try {
+    const picked = await window.agentChatPro.knowledgePickDir(input?.value || "");
+    if (picked && input) input.value = picked;
+  } catch { /* 取消/失败静默（dialog canceled 不算错） */ }
+});
+document.querySelector("#kb-dir-open")?.addEventListener("click", async () => {
+  const input = document.querySelector("#kb-dir");
+  const result = await window.agentChatPro.knowledgeOpenDir(input?.value || "");
+  const hint = document.querySelector("#kb-embed-result");
+  if (result?.ok) { if (hint) hint.textContent = `已打开目录：${result.dir}`; }
+  else if (hint) hint.textContent = `打开目录失败：${result?.error || "目录不可用"}`;
+});
+document.querySelector("#kb-embed-fetch")?.addEventListener("click", async () => {
+  const button = document.querySelector("#kb-embed-fetch");
+  const hint = document.querySelector("#kb-embed-result");
+  if (!button) return;
+  button.disabled = true;
+  if (hint) hint.textContent = "正在拉取模型清单与探测维度…";
+  try {
+    const outcome = await window.agentChatPro.knowledgeTestEmbed({
+      url: document.querySelector("#kb-embed-url")?.value || "",
+      model: document.querySelector("#kb-embed-model")?.value || ""
+    });
+    if (!outcome.ok) {
+      if (hint) hint.textContent = `❌ 服务不可达：${outcome.error}（embed 失败时知识库自动降级纯关键词检索，不阻断）`;
+    } else {
+      const list = document.querySelector("#kb-embed-model-list");
+      if (list) {
+        list.textContent = "";
+        for (const name of outcome.models) {
+          const opt = document.createElement("option");
+          opt.value = name;
+          list.appendChild(opt);
+        }
+      }
+      const dimText = outcome.dim ? `· ${outcome.model} 维度 ${outcome.dim}` : `· ${outcome.model} 维度未探测到（模型不在服务端时属正常）`;
+      if (hint) hint.textContent = `✅ 服务可达 · ${outcome.models.length} 个模型${dimText}`;
+    }
+  } catch (error) {
+    if (hint) hint.textContent = `❌ 测试失败：${error?.message || error}`;
+  } finally {
+    button.disabled = false;
+  }
+});
+document.querySelector("#kb-reindex-full")?.addEventListener("click", async () => {
+  const button = document.querySelector("#kb-reindex-full");
+  const hint = document.querySelector("#kb-status");
+  if (!button || button.disabled) return;
+  if (!window.confirm("全量重建：清空现有索引后按目录文档全量重扫重嵌（换目录/换模型后想立即全部刷新时用，正常增量会自动进行）。继续？")) return;
+  button.disabled = true;
+  if (hint) hint.textContent = "正在全量重建（文档多时需数分钟，embed 批量推理为主）…";
+  try {
+    const st = await window.agentChatPro.knowledgeReindex({ full: true });
+    if (st?.ready) {
+      hint.textContent = `重建完成：文档 ${st.docs} · 块 ${st.chunks} · 向量 ${st.vecChunks}（embed ${st.embedModel}）`;
+    } else {
+      hint.textContent = "重建失败：知识库不可用（本地 SQLite 初始化失败）。";
+    }
+  } catch (error) {
+    if (hint) hint.textContent = `重建失败：${error?.message || error}`;
+  } finally {
+    button.disabled = false;
+  }
+  refreshKnowledgeStatus();
+});
+
+// ── v3.62.0 定时任务离线兜底（NAS 代跑——同步/回捞两按钮，状态行即时回显） ──
+document.querySelector("#nas-schedule-sync")?.addEventListener("click", async () => {
+  const button = document.querySelector("#nas-schedule-sync");
+  const hint = document.querySelector("#nas-schedule-status");
+  if (!button || button.disabled) return;
+  if (!window.confirm("把当前定时任务快照与云端凭据同步到 NAS（凭据在 NAS 侧为明文 0600、仅 NAS 登录用户可读），并装载 crontab 每分钟执行器。继续？")) return;
+  button.disabled = true;
+  if (hint) hint.textContent = "正在同步（任务快照 + 凭据 + 执行器 + crontab）…";
+  try {
+    const result = await window.agentChatPro.scheduleSyncNas();
+    if (result?.ok) {
+      hint.textContent = `✅ 已同步 ${result.tasks} 个任务，NAS 侧将按点代跑（电脑关机不中断）。`;
+    } else {
+      hint.textContent = `❌ 同步失败：${result?.error || "未知错误"}`;
+    }
+  } catch (error) {
+    if (hint) hint.textContent = `❌ 同步失败：${error?.message || error}`;
+  } finally {
+    button.disabled = false;
+  }
+});
+document.querySelector("#nas-schedule-pull")?.addEventListener("click", async () => {
+  const button = document.querySelector("#nas-schedule-pull");
+  const hint = document.querySelector("#nas-schedule-status");
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  if (hint) hint.textContent = "正在回捞 NAS 离线执行结果…";
+  try {
+    const result = await window.agentChatPro.schedulePullNas();
+    if (!result?.ok) {
+      hint.textContent = `❌ 回捞失败：${result?.error || "未知错误"}`;
+    } else if (result.pulled) {
+      hint.textContent = `✅ 已回捞 ${result.pulled} 条执行记录进原会话${result.message ? `（${result.message}）` : ""}。`;
+    } else {
+      hint.textContent = result.message || "NAS 暂无离线执行结果。";
+    }
+  } catch (error) {
+    if (hint) hint.textContent = `❌ 回捞失败：${error?.message || error}`;
+  } finally {
+    button.disabled = false;
+  }
 });
 
 // ── 云办公二期 v3.22.0：沙箱状态检测 + 临时联网切换（立即生效，非表单保存） ──

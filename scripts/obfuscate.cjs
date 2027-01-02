@@ -107,6 +107,8 @@ const OBFUSCATE_FILES = {
     "main/mcp.cjs",             // MCP 客户端管理器：stdio/http 双传输+工具面外挂（v3.61.0 生态入场券；惰性 require electron）——新主进程模块必登记
     "main/tool-approval.cjs",   // 工具审批执行层：危险分类/记忆名单/决策矩阵（v3.54.0）——新主进程模块必登记
     "main/skills-library.cjs",  // 技能库：技能自生长三层落库+system prompt 注入（v3.50.0）
+    "main/skill-activation.cjs", // 技能激活态：```skill_use 声明块扫描+会话级激活 Map（v3.62.0 技能=工具封装 s3）
+    "main/templates/nas-schedule-fire.cjs", // NAS 离线兜底 fire 执行器（v3.62.0 模板件随 schedule:sync-nas 写盘）
     "main/agent-pool.cjs",      // 多 AI 对话（工作）：Agent 池与工作组建档（v3.35.6 模块一）
     "main/workgroup-chat.cjs",  // 多 AI 对话（工作）：群聊引擎与 Sub-Agent 包工头（v3.35.6 模块三四）
     "main/updater.cjs",         // 应用内更新检测：双线路双判据 + 三层校验 + NSIS 静默装（v3.44.0）

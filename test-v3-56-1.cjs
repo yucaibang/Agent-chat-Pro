@@ -200,7 +200,7 @@ async function runAnchorTests() {
     assert.ok(zone.includes("const contextTokens = contextTokensFromUsage(usage);"), "contextTokens 合并口径与 SSH 路同源");
     assert.ok(zone.includes("lastKnownContext.set(input.conversationId, { ...state, tokens: contextTokens });"), "喂入会话表（沿 L2064 先例同容形态）");
     assert.ok(zone.includes('sendWorkStatusSignal(event.sender, "chat:event", { id, type: "usage", usage });'), "usage 事件透传保留（渲染层云端口径不变）");
-    assert.ok(zone.length > 0 && zone.length < 2000, `喂链区间应精确（实长 ${zone.length}——防锚失效全文件兜进）`);
+    assert.ok(zone.length > 0 && zone.length < 2400, `喂链区间应精确（实长 ${zone.length}——防锚失效全文件兜进；v3.62.0 起 emitRoundSeparator 扫块声明使 cloudCallbacks 区加长，窗口 2000→2400）`);
   });
 
   await test("B2. Bug#2 对账：maybeAutoCompact cloud 分支消费 cloudState.tokens（喂链后非死分支）", () => {
