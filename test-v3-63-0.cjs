@@ -248,14 +248,14 @@ check("module.exports：detectPowerShellSyntax 导出（纯函数可测可复用
 
 console.log("── D 组：版本烙点 ──");
 
-check("package.json version=3.63.0", () => {
-  assert.strictEqual(pkg.version, "3.63.0");
+check("package.json version=3.64.0", () => {
+  assert.strictEqual(pkg.version, "3.64.0");
 });
 
-check("README badge：version-3.63.0 / tests 96 files", () => {
+check("README badge：version-3.64.0 / tests 97 files", () => {
   const readme = read("README.md");
-  assert.strictEqual(readme.includes("version-3.63.0-blue"), true);
-  assert.strictEqual(readme.includes("tests-96%20files%20green"), true);
+  assert.strictEqual(readme.includes("version-3.64.0-blue"), true);
+  assert.strictEqual(readme.includes("tests-97%20files%20green"), true);
 });
 
 // 收尾：async 组占位（组内暂无 async 用例，形态与既有版本测试对齐）

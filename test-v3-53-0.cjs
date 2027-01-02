@@ -60,21 +60,22 @@ const test = async (label, fn) => {
 };
 
 (async () => {
-  console.log("── ①工具面三态快照（16/17/18，v3.60.0 任务树两件入基础面）──");
-  await test("基础 16 件含 knowledge_search/rename_conversation/task_tree 两件 且不含 desktop_control/run_command", () => {
+  console.log("── ①工具面三态快照（17/18/19，v3.64.0 edit_file 入基础面）──");
+  await test("基础 17 件含 knowledge_search/rename_conversation/task_tree 两件/v3.64.0 edit_file 且不含 desktop_control/run_command", () => {
     const tools = cloudTools.toolDefinitions(false, false);
     const names = tools.map((t) => t.function.name);
-    assert.strictEqual(tools.length, 16, `基础=16，实 ${tools.length}`);
+    assert.strictEqual(tools.length, 17, `基础=17，实 ${tools.length}`);
+    assert.strictEqual(names.includes("edit_file"), true, "v3.64.0 edit_file 在基础面（与 run_command 开关无关）");
     assert.strictEqual(names.includes("knowledge_search"), true, "knowledge_search 必在基础面（只读与命令开关无关）");
     assert.strictEqual(names.includes("rename_conversation"), true, "v3.57.0 rename_conversation 在基础面（纯对话元数据，无安全开关耦合）");
     assert.strictEqual(names.includes("task_tree_start") && names.includes("task_node_status"), true, "v3.60.0 任务树两件在基础面");
     assert.strictEqual(names.includes("desktop_control"), false, "默认不注册桌面控制");
     assert.strictEqual(names.includes("run_command"), false);
   });
-  await test("开命令 17 件 / 开命令+桌面 18 件含 desktop_control", () => {
-    assert.strictEqual(cloudTools.toolDefinitions(true, false).length, 17);
+  await test("开命令 18 件 / 开命令+桌面 19 件含 desktop_control", () => {
+    assert.strictEqual(cloudTools.toolDefinitions(true, false).length, 18);
     const names = cloudTools.toolDefinitions(true, true).map((t) => t.function.name);
-    assert.strictEqual(names.length, 18);
+    assert.strictEqual(names.length, 19);
     assert.strictEqual(names.includes("desktop_control"), true);
   });
   await test("knowledge_search 定义带 query 必填/k 上限 20 说明", () => {

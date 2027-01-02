@@ -408,10 +408,10 @@ check("test-v3-42-0 B2 锚窗口扩至 6000（本轮 main.cjs 上游增字符不
 
 console.log("── F 组：版本烙点 ──");
 
-check("版本双件滚锚至 3.63.0（版本烙点随下游落码滚更；v3.63.0 守门=test-v3-63-0.cjs）", () => {
-  assert.strictEqual(pkg.version, "3.63.0");
+check("版本双件滚锚至 3.64.0（版本烙点随下游落码滚更；v3.64.0 守门=test-v3-64-0.cjs）", () => {
+  assert.strictEqual(pkg.version, "3.64.0");
   const readme = read("README.md");
-  assert.ok(readme.includes("version-3.63.0"), "README badge 同步");
+  assert.ok(readme.includes("version-3.64.0"), "README badge 同步");
   assert.ok(cloudToolsModule.SAVE_SKILL_HINT.includes("tools"), "SAVE_SKILL_HINT 扩段（tools/policy 口径）");
 });
 

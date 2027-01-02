@@ -303,7 +303,7 @@ function toolDefinitions(allowCommand, desktopControlEnabled = false) {
       type: "function",
       function: {
         name: "write_file",
-        description: "在工作目录内创建或覆盖写入文本文件（自动创建父目录）。",
+        description: "在工作目录内创建或覆盖写入文本文件（自动创建父目录）。仅用于新建文件或整份重写；对已有文件做局部改动请优先用 edit_file 精确替换。",
         parameters: {
           type: "object",
           properties: {
@@ -311,6 +311,24 @@ function toolDefinitions(allowCommand, desktopControlEnabled = false) {
             content: { type: "string", description: "要写入的完整文本内容" }
           },
           required: ["path", "content"]
+        }
+      }
+    },
+    {
+      // v3.64.0 精确替换式编辑（「同模型不同软件」优化线·编辑方式项）：改动只传「旧串→新串」，
+      // 省掉整份重写的双倍 token 与 read 截断后写回丢尾的破坏面；唯一命中语义保证不误伤其他部分
+      type: "function",
+      function: {
+        name: "edit_file",
+        description: "对工作目录内已存在的文本文件做精确替换式编辑——局部改动首选，不要用 write_file 整份重写（省 token 且不会误伤文件其他部分）。old_string 必须与文件中的原文严格一致（含缩进、空行、换行）且在文件中唯一命中；命中多处以歧义拒绝执行（请多带几行上下文使其唯一），找不到也会拒绝（请先 read_file 核对实际内容）。new_string 为替换后的新内容，可为空串=删除该段；想在某处插入新内容时，把 old_string 设为锚点串、new_string 设为「锚点原文+新内容」即可。文件超过 512KB 不可用本工具。",
+        parameters: {
+          type: "object",
+          properties: {
+            path: { type: "string", description: "工作目录内的相对路径（也接受工作目录内的绝对路径）" },
+            old_string: { type: "string", description: "要被替换的原文（与文件内容严格一致，含缩进与换行；必须唯一命中）" },
+            new_string: { type: "string", description: "替换后的新内容（可为空串=删除该段）" }
+          },
+          required: ["path", "old_string", "new_string"]
         }
       }
     },
@@ -548,9 +566,18 @@ function resolveInsideWorkdir(workdir, relativePath) {
   return target;
 }
 
+// v3.64.0 截断改头尾双保留（「同模型不同软件」优化线·失败反馈项）：命令报错信息（编译/测试失败、
+// stack trace、npm error 汇总）几乎都落在输出尾部——旧形态只保留头部，长输出时 AI 恰好看不到真正的
+// 错误行，只能瞎猜或原样重跑（无谓轮次+烧钱）。改为头部留上下文 + 尾部留错误 + 中段一行简注；
+// 总长仍在 MAX_OUTPUT_CHARS 预算内（注记从尾部预算扣，不膨胀）。
+const TRUNCATE_NOTE_BUDGET = 80; // 中段简注的字符预算（「…[中间省略 N 字符，输出共 M 字符]…」≤60 字符，留余量）
 function truncateOutput(value) {
   const text = String(value ?? "");
-  return text.length > MAX_OUTPUT_CHARS ? `${text.slice(0, MAX_OUTPUT_CHARS)}\n[输出已截断，共 ${text.length} 字符]` : text;
+  if (text.length <= MAX_OUTPUT_CHARS) return text;
+  const headChars = Math.floor(MAX_OUTPUT_CHARS * 0.4);
+  const tailChars = Math.max(1, MAX_OUTPUT_CHARS - headChars - TRUNCATE_NOTE_BUDGET);
+  const omitted = text.length - headChars - tailChars;
+  return `${text.slice(0, headChars)}\n…[中间省略 ${omitted} 字符，输出共 ${text.length} 字符]…\n${text.slice(-tailChars)}`;
 }
 
 // ────────────────────────────────────────────
@@ -574,6 +601,39 @@ function toolWriteFile(args, workdir) {
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.writeFileSync(target, args.content, "utf8");
   return `已写入 ${target}（${Buffer.byteLength(args.content, "utf8")} 字节）。`;
+}
+
+/** v3.64.0 精确替换式编辑（edit_file 本机形态；沙箱形态见下方 sandboxEditFile）：
+ *  old_string 必须「严格一致 + 唯一命中」——0 命中拒绝（提示先 read_file 核对）、≥2 命中拒绝
+ *  （要求扩上下文使唯一）。两种拒绝都发生在读内存阶段，文件保持原样（无半写态、不丢尾）。
+ *  new_string 可为空串（=删除该段）；行号给人话反馈（命中处 1 基行号）。 */
+function toolEditFile(args, workdir) {
+  if (typeof args.old_string !== "string" || !args.old_string) throw new Error("edit_file 缺少 old_string 参数（要被替换的原文，需与文件内容严格一致）。");
+  if (typeof args.new_string !== "string") throw new Error("edit_file 缺少 new_string 参数（替换后的新内容，可为空串=删除该段）。");
+  const target = resolveInsideWorkdir(workdir, args.path);
+  const stat = fs.statSync(target);
+  if (stat.isDirectory()) throw new Error(`"${args.path}" 是文件夹，edit_file 只能编辑文件。`);
+  if (stat.size > MAX_FILE_BYTES) throw new Error(`"${args.path}" 超过 512KB，edit_file 不支持大文件；如需整份重写请用 write_file（注意 read_file 只能读到 512KB）。`);
+  const text = fs.readFileSync(target, "utf8");
+  const oldString = args.old_string;
+  const first = text.indexOf(oldString);
+  if (first === -1) {
+    throw new Error(`旧内容在「${args.path}」中没有找到（edit_file 要求与文件内容严格一致，含缩进、空行与换行）。文件未被修改。请先用 read_file 读取该文件核对实际内容（注意空格/引号/换行差异），再重试 edit_file。`);
+  }
+  let occurrences = 1;
+  for (let cursor = first + oldString.length; true;) {
+    const next = text.indexOf(oldString, cursor);
+    if (next === -1) break;
+    occurrences += 1;
+    cursor = next + 1;
+  }
+  if (occurrences > 1) {
+    throw new Error(`旧内容在「${args.path}」中命中 ${occurrences} 处，位置有歧义，edit_file 已拒绝执行，文件未被修改。请在 old_string 里多带几行上下文使其在文件中唯一，再重试。`);
+  }
+  const before = text.slice(0, first);
+  const lineNo = before.split("\n").length; // 命中起始行（1 基）
+  fs.writeFileSync(target, before + args.new_string + text.slice(first + oldString.length), "utf8");
+  return `已精确替换 ${args.path} 第 ${lineNo} 行附近（1 处，${oldString.length} 字符 → ${args.new_string.length} 字符），文件其余部分未动。`;
 }
 
 function toolListDirectory(args, workdir) {
@@ -697,6 +757,84 @@ async function sandboxWriteFile(executor, args) {
   }
   const bytes = Buffer.byteLength(args.content, "utf8");
   return `已写入 ${target}（${bytes} 字节）。`;
+}
+
+/** v3.64.0 edit_file 沙箱形态：容器内 node 执行精确替换（node20-slim 镜像自带 node；
+ *  脚本常量+argv 传参+stdin 走 JSON——old/new 内容不进命令行无引号/注入面，对齐 sandboxWriteFile 流式形态）。
+ *  宿主与容器侧错误语义同源：容器 node 脚本按退出码+stderr 前缀报告，宿主映射成与 toolEditFile 同文案的人话。 */
+const SANDBOX_EDIT_SCRIPT = [
+  "const fs = require(\"fs\");",
+  "const target = process.argv[1] || \"\";",
+  "let payload = \"\";",
+  "process.stdin.setEncoding(\"utf8\");",
+  "process.stdin.on(\"data\", (d) => { payload += d; });",
+  "process.stdin.on(\"end\", () => {",
+  "  try {",
+  "    const parsed = JSON.parse(payload);",
+  "    const oldString = String(parsed.old_string ?? \"\");",
+  "    const newString = String(parsed.new_string ?? \"\");",
+  "    if (!oldString) { process.stderr.write(\"EMPTY_OLD\"); process.exit(6); }",
+  "    const st = fs.statSync(target);",
+  "    if (st.isDirectory()) { process.stderr.write(\"IS_DIR\"); process.exit(7); }",
+  "    if (st.size > 512 * 1024) { process.stderr.write(\"TOO_BIG\"); process.exit(5); }",
+  "    const text = fs.readFileSync(target, \"utf8\");",
+  "    const first = text.indexOf(oldString);",
+  "    if (first === -1) { process.stderr.write(\"OLD_NOT_FOUND\"); process.exit(3); }",
+  "    let occurrences = 1;",
+  "    for (let cursor = first + oldString.length; true;) {",
+  "      const next = text.indexOf(oldString, cursor);",
+  "      if (next === -1) break;",
+  "      occurrences += 1;",
+  "      cursor = next + 1;",
+  "    }",
+  "    if (occurrences > 1) { process.stderr.write(\"OLD_AMBIGUOUS:\" + occurrences); process.exit(4); }",
+  "    const before = text.slice(0, first);",
+  "    const lineNo = before.split(\"\\n\").length;",
+  "    fs.writeFileSync(target, before + newString + text.slice(first + oldString.length), \"utf8\");",
+  "    process.stdout.write(\"OK:\" + lineNo);",
+  "  } catch (e) {",
+  "    process.stderr.write(String(e && e.message ? e.message : e));",
+  "    process.exit(1);",
+  "  }",
+  "});"
+].join("\n");
+
+/** 容器侧错误码 → 与 toolEditFile 同文案的人话（语义两形态一致，防两边行为漂移） */
+function sandboxEditError(target, result) {
+  const errText = firstLine(result.stderr) || "";
+  if (errText.startsWith("OLD_NOT_FOUND")) {
+    return `旧内容在「${target}」中没有找到（edit_file 要求与文件内容严格一致，含缩进、空行与换行）。文件未被修改。请先用 read_file 读取该文件核对实际内容，再重试 edit_file。`;
+  }
+  if (errText.startsWith("OLD_AMBIGUOUS:")) {
+    const count = parseInt(errText.slice("OLD_AMBIGUOUS:".length), 10);
+    return `旧内容在「${target}」中命中 ${Number.isFinite(count) ? count : "多"} 处，位置有歧义，edit_file 已拒绝执行，文件未被修改。请在 old_string 里多带几行上下文使其在文件中唯一，再重试。`;
+  }
+  if (errText.startsWith("TOO_BIG")) return `「${target}」超过 512KB，edit_file 不支持大文件；如需整份重写请用 write_file（注意 read_file 只能读到 512KB）。`;
+  if (errText.startsWith("IS_DIR")) return `「${target}」是文件夹，edit_file 只能编辑文件。`;
+  return `编辑失败（沙箱内 ${target}）：${errText || "未知错误"}`;
+}
+
+async function sandboxEditFile(executor, args) {
+  if (typeof args.old_string !== "string" || !args.old_string) throw new Error("edit_file 缺少 old_string 参数（要被替换的原文，需与文件内容严格一致）。");
+  if (typeof args.new_string !== "string") throw new Error("edit_file 缺少 new_string 参数（替换后的新内容，可为空串=删除该段）。");
+  const target = resolveInsideWorkdirPosix(SANDBOX_WORKDIR, args.path);
+  let result;
+  try {
+    result = await executor.run({
+      command: `docker exec -i ${SANDBOX_CONTAINER} node -e ${shellQuote(SANDBOX_EDIT_SCRIPT)} ${shellQuote(target)}`,
+      stdin: JSON.stringify({ old_string: args.old_string, new_string: args.new_string }),
+      timeoutMs: COMMAND_TIMEOUT_MS
+    });
+  } catch (error) {
+    throw new Error(`沙箱编辑失败：${error.message}`);
+  }
+  if (result.code !== 0) {
+    throw new Error(sandboxEditError(target, result));
+  }
+  const out = String(result.stdout || "").trim();
+  const lineMatch = /^OK:(\d+)$/.exec(out);
+  if (!lineMatch) throw new Error(`编辑结果异常（沙箱内 ${target}）：${out || "（无输出）"}`);
+  return `已精确替换 ${target} 第 ${lineMatch[1]} 行附近（1 处，${args.old_string.length} 字符 → ${args.new_string.length} 字符），文件其余部分未动。`;
 }
 
 async function sandboxListDirectory(executor, args) {
@@ -1439,6 +1577,7 @@ async function executeToolCall(call, context) {
     switch (name) {
       case "read_file": return sandboxReadFile(executor, args);
       case "write_file": return sandboxWriteFile(executor, args);
+      case "edit_file": return sandboxEditFile(executor, args); // v3.64.0 精确替换（容器内 node，同一 /workspace 世界）
       case "list_directory": return sandboxListDirectory(executor, args);
       case "search_files": return sandboxSearchFile(executor, args); // v3.50.0：容器内 grep，与文件工具同一 /workspace 世界
       case "web_fetch": return toolWebFetch(args); // 容器默认断网，抓网仍由 ACP 本机承担
@@ -1469,6 +1608,7 @@ async function executeToolCall(call, context) {
   switch (name) {
     case "read_file": return toolReadFile(args, workdir);
     case "write_file": return toolWriteFile(args, workdir);
+    case "edit_file": return toolEditFile(args, workdir); // v3.64.0 精确替换式编辑
     case "list_directory": return toolListDirectory(args, workdir);
     case "search_files": return toolSearchFiles(args, workdir); // v3.50.0
     case "web_fetch": return toolWebFetch(args);
@@ -1520,5 +1660,7 @@ module.exports = {
   globToRegExp,
   isPrivateHost,
   toAnthropicTools,
-  toolDefinitions
+  toolDefinitions,
+  toolEditFile,
+  truncateOutput
 };

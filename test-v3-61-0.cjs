@@ -275,10 +275,10 @@ check("main：五 IPC+quit 收口+systemPrompt 引导句", () => {
   assert.ok(mainSrc.includes("不要反复重试同一个 MCP 工具"), "克制引导语缺");
 });
 
-check("cloud-tools 基础面不感知 MCP（外挂边界——基础 17 件锚不动）", () => {
+check("cloud-tools 基础面不感知 MCP（外挂边界——基础面锚不动）", () => {
   const defs = require("./src/main/cloud-tools.cjs").toolDefinitions(true, true);
   const names = defs.map((tool) => tool.function.name);
-  assert.strictEqual(defs.length, 18, `第三态 18 件（MCP 不占基础面）实 ${defs.length}`);
+  assert.strictEqual(defs.length, 19, `第三态 19 件（基础 18 件+v3.64.0 edit_file；MCP 不占基础面）实 ${defs.length}`);
   assert.ok(names.every((name) => !name.startsWith("mcp__")), "基础面零 MCP 件（外挂边界）");
   assert.ok(cloudTools.includes('name: "task_tree_start"'), "回归锚：任务树两件保留");
 });
